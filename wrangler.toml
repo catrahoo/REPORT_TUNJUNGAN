@@ -1,0 +1,19 @@
+# Stand Tunjungan — Cloudflare Worker + Neon Postgres
+name = "stand-tunjungan"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+# file web dari public/, /api/* diproses Worker
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "none"
+run_worker_first = ["/api/*"]
+
+[observability]
+enabled = true
+
+# Secret (isi lewat dashboard Worker → Settings → Variables and Secrets):
+#   DATABASE_URL → connection string Neon project "stand-tunjungan" (wajib)
+#   APP_SECRET   → teks acak panjang untuk tanda tangan token login (disarankan)

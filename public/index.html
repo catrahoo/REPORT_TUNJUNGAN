@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#8a1c1c">
+<title>Promotor · Stand Tunjungan</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/app.css">
+<style>
+.item{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:0}
+.item .nm{flex:1;min-width:0}
+.item .nm b{display:block;font-size:14px;font-weight:600}
+.item .nm span{font-size:12px;color:var(--mut)}
+.qty{display:flex;align-items:center;gap:4px}
+.qty button{width:36px;height:36px;border-radius:9px;border:1px solid var(--line);background:#fff;font-size:18px;color:var(--ink)}
+.qty input{width:56px;text-align:center;padding:7px 4px}
+.item.has{background:#fbf6ef}
+.sum{position:sticky;bottom:0;background:var(--ink);color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;border-radius:12px;margin-bottom:12px}
+.sum b{font-size:18px}
+.warn{background:#fff6e5;color:var(--warn);padding:8px 10px;border-radius:8px;font-size:13px;margin-top:8px}
+.rw{padding:10px 0;border-bottom:1px solid var(--line)}
+.rw:last-child{border-bottom:0}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<section id="vLogin" class="hide">
+  <div class="login card">
+    <div class="brand"><b>Stand Tunjungan</b><span class="mut">Laporan Penjualan Promotor</span></div>
+    <label>Nama Promotor</label>
+    <select id="lNama"><option value="">— pilih nama —</option></select>
+    <label>PIN</label>
+    <input id="lPin" type="password" inputmode="numeric" maxlength="8" placeholder="••••">
+    <div class="err" id="lErr"></div>
+    <button class="btn" id="lBtn">Masuk</button>
+    <p class="mut" style="text-align:center;margin-top:14px">SPV? <a href="/spv.html">Masuk dashboard</a></p>
+  </div>
+</section>
+
+<!-- APP -->
+<section id="vApp" class="hide">
+  <header>
+    <h1>Stand Tunjungan<small id="hUser"></small></h1>
+    <button id="bOut">Keluar</button>
+  </header>
+  <main style="max-width:560px">
+    <div class="tabs">
+      <button data-t="input" class="on">Input Laporan</button>
+      <button data-t="riwayat">Riwayat</button>
+      <button data-t="akun">Akun</button>
+    </div>
+
+    <div id="tInput">
+      <div class="card">
+        <div class="row">
+          <div><label>Tanggal</label><input id="fTgl" type="date"></div>
+          <div><label>Shift</label><select id="fShift"></select></div>
+        </div>
+        <div id="fInfo" class="mut" style="margin-top:8px"></div>
+      </div>
+
+      <div class="card">
+        <h2>Penjualan per Item</h2>
+        <input id="fCari" placeholder="Cari item…" style="margin-bottom:6px">
+        <div id="fItems"></div>
+      </div>
+
+      <div class="sum"><span><span id="sQty">0</span> item terjual</span><b id="sRp">Rp 0</b></div>
+
+      <div class="card">
+        <h2>Setoran & Catatan</h2>
+        <label>Jumlah pembeli (orang)</label>
+        <input id="fPembeli" type="number" inputmode="numeric" min="0" placeholder="0">
+        <div class="row">
+          <div><label>Tunai (Rp)</label><input id="fTunai" type="number" inputmode="numeric" min="0" placeholder="0"></div>
+          <div><label>QRIS / Transfer (Rp)</label><input id="fQris" type="number" inputmode="numeric" min="0" placeholder="0"></div>
+        </div>
+        <div id="fWarn" class="warn hide"></div>
+        <label>Catatan (opsional)</label>
+        <textarea id="fCat" placeholder="mis. stok habis, ramai pengunjung, dll."></textarea>
+        <div class="err" id="fErr"></div>
+        <button class="btn" id="fKirim">Kirim Laporan</button>
+      </div>
+    </div>
+
+    <div id="tRiwayat" class="hide"><div class="card" id="rList"><span class="mut">Memuat…</span></div></div>
+
+    <div id="tAkun" class="hide">
+      <div class="card">
+        <h2>Ganti PIN</h2>
+        <label>PIN lama</label><input id="pLama" type="password" inputmode="numeric" maxlength="8">
+        <label>PIN baru (4–8 angka)</label><input id="pBaru" type="password" inputmode="numeric" maxlength="8">
+        <div class="err" id="pErr"></div>
+        <button class="btn" id="pBtn">Simpan PIN</button>
+      </div>
+    </div>
+  </main>
+</section>
+
+<footer>Develop Program By Nurman Catra</footer>
+
+<script src="/common.js"></script>
+<script>
+const KEY = 'st_promotor_token';
+const api = makeApi(KEY, () => location.reload());
+let META = null, PRODUK = [], QTY = {}, RIWAYAT = [];
+
+// ---------- login ----------
+async function boot() {
+  try { META = await api('/api/meta'); } catch (e) { toast(e.message); return; }
+  if (localStorage.getItem(KEY)) return startApp();
+  $('#vLogin').classList.remove('hide');
+  $('#lNama').innerHTML += META.promotor.map(p => `<option value="${p.id}">${esc(p.nama)}</option>`).join('');
+  const last = localStorage.getItem('st_last_id'); if (last) $('#lNama').value = last;
+}
+$('#lBtn').onclick = async () => {
+  $('#lErr').textContent = '';
+  if (!$('#lNama').value) return $('#lErr').textContent = 'Pilih nama dulu';
+  try {
+    const d = await api('/api/login', { role: 'promotor', id: +$('#lNama').value, pin: $('#lPin').value });
+    localStorage.setItem(KEY, d.token); localStorage.setItem('st_user', JSON.stringify(d.user));
+    localStorage.setItem('st_last_id', d.user.id);
+    location.reload();
+  } catch (e) { $('#lErr').textContent = e.message; }
+};
+$('#lPin').onkeydown = e => { if (e.key === 'Enter') $('#lBtn').click(); };
+$('#bOut').onclick = () => { localStorage.removeItem(KEY); location.reload(); };
+
+// ---------- app ----------
+async function startApp() {
+  $('#vApp').classList.remove('hide');
+  const u = JSON.parse(localStorage.getItem('st_user') || '{}');
+  $('#hUser').textContent = 'Promotor: ' + (u.nama || '');
+  $('#fShift').innerHTML = META.shift.map(s => `<option value="${s.kode}">${esc(s.nama)} (${s.jam_mulai}–${s.jam_selesai})</option>`).join('');
+  pilihShiftOtomatis();
+  try { PRODUK = await api('/api/produk'); } catch (e) { toast(e.message); }
+  muatDraft();
+  renderItems();
+  await muatRiwayat();
+  cekLaporanAda();
+}
+
+// tebak shift sekarang (jam WIB); shift lewat tengah malam → tanggal mulai shift
+function pilihShiftOtomatis() {
+  const now = new Date(Date.now() + 7 * 3600e3);
+  const hm = now.toISOString().slice(11, 16);
+  let tgl = now.toISOString().slice(0, 10), pilih = META.shift[0]?.kode;
+  for (const s of META.shift) {
+    const lewat = s.jam_selesai <= s.jam_mulai;
+    if (!lewat && hm >= s.jam_mulai && hm < s.jam_selesai) { pilih = s.kode; break; }
+    if (lewat && (hm >= s.jam_mulai || hm < s.jam_selesai)) {
+      pilih = s.kode;
+      if (hm < s.jam_selesai) tgl = new Date(now - 864e5).toISOString().slice(0, 10);
+      break;
+    }
+  }
+  $('#fTgl').value = tgl; $('#fShift').value = pilih;
+}
+
+function renderItems() {
+  const q = $('#fCari').value.trim().toLowerCase();
+  if (!PRODUK.length) {
+    $('#fItems').innerHTML = '<p class="mut">Belum ada item. SPV perlu menambahkan item & harga di menu Produk.</p>';
+    return hitung();
+  }
+  $('#fItems').innerHTML = PRODUK.filter(p => !q || (p.nama + ' ' + p.kode + ' ' + (p.kategori || '')).toLowerCase().includes(q)).map(p => `
+    <div class="item ${QTY[p.kode] ? 'has' : ''}" data-k="${esc(p.kode)}">
+      <div class="nm"><b>${esc(p.nama)}</b><span>${rp(p.harga)} / ${esc(p.satuan)}${p.kategori ? ' · ' + esc(p.kategori) : ''}</span></div>
+      <div class="qty"><button data-d="-1">−</button><input type="number" inputmode="numeric" min="0" value="${QTY[p.kode] || ''}" placeholder="0"><button data-d="1">+</button></div>
+    </div>`).join('');
+  hitung();
+}
+$('#fItems').addEventListener('click', e => {
+  const b = e.target.closest('button[data-d]'); if (!b) return;
+  const row = b.closest('.item'), k = row.dataset.k;
+  QTY[k] = Math.max(0, (QTY[k] || 0) + +b.dataset.d);
+  row.querySelector('input').value = QTY[k] || '';
+  row.classList.toggle('has', !!QTY[k]); hitung();
+});
+$('#fItems').addEventListener('input', e => {
+  if (e.target.tagName !== 'INPUT') return;
+  const row = e.target.closest('.item');
+  QTY[row.dataset.k] = Math.max(0, parseInt(e.target.value) || 0);
+  row.classList.toggle('has', !!QTY[row.dataset.k]); hitung();
+});
+$('#fCari').oninput = renderItems;
+
+function totals() {
+  let qty = 0, total = 0;
+  for (const p of PRODUK) { const q = QTY[p.kode] || 0; qty += q; total += q * p.harga; }
+  return { qty, total };
+}
+function hitung() {
+  const { qty, total } = totals();
+  $('#sQty').textContent = num(qty); $('#sRp').textContent = rp(total);
+  const setor = (+$('#fTunai').value || 0) + (+$('#fQris').value || 0);
+  const w = $('#fWarn');
+  if (total && setor && setor !== total) { w.classList.remove('hide'); w.textContent = `Setoran ${rp(setor)} ≠ total penjualan ${rp(total)} (selisih ${rp(setor - total)})`; }
+  else w.classList.add('hide');
+  simpanDraft();
+}
+['#fTunai', '#fQris', '#fPembeli', '#fCat'].forEach(s => $(s).addEventListener('input', hitung));
+['#fTgl', '#fShift'].forEach(s => $(s).addEventListener('change', () => cekLaporanAda(true)));
+
+// draft di HP supaya tidak hilang kalau browser tertutup
+function simpanDraft() {
+  localStorage.setItem('st_draft', JSON.stringify({ tgl: $('#fTgl').value, shift: $('#fShift').value, QTY,
+    pembeli: $('#fPembeli').value, tunai: $('#fTunai').value, qris: $('#fQris').value, cat: $('#fCat').value }));
+}
+function muatDraft() {
+  try {
+    const d = JSON.parse(localStorage.getItem('st_draft') || 'null'); if (!d) return;
+    if (d.tgl !== $('#fTgl').value || d.shift !== $('#fShift').value) return; // draft shift lain diabaikan
+    QTY = d.QTY || {}; $('#fPembeli').value = d.pembeli || ''; $('#fTunai').value = d.tunai || ''; $('#fQris').value = d.qris || ''; $('#fCat').value = d.cat || '';
+  } catch {}
+}
+
+// kalau shift ini sudah pernah dilaporkan → tampilkan & isi form untuk edit
+function cekLaporanAda(reset) {
+  const ada = RIWAYAT.find(r => r.tanggal === $('#fTgl').value && r.shift_kode === $('#fShift').value);
+  const info = $('#fInfo');
+  if (!ada) {
+    info.innerHTML = 'Belum ada laporan untuk shift ini.'; $('#fKirim').disabled = false; $('#fKirim').textContent = 'Kirim Laporan';
+    if (reset) { QTY = {}; ['#fPembeli', '#fTunai', '#fQris', '#fCat'].forEach(s => $(s).value = ''); renderItems(); }
+    return;
+  }
+  info.innerHTML = ada.dikunci
+    ? '<span class="badge lock">Dikunci SPV</span> Laporan shift ini sudah dikunci, tidak bisa diubah.'
+    : '<span class="badge ok">Terkirim</span> Laporan shift ini sudah ada — kirim lagi untuk memperbarui.';
+  $('#fKirim').disabled = ada.dikunci; $('#fKirim').textContent = ada.dikunci ? 'Terkunci' : 'Perbarui Laporan';
+  QTY = {}; ada.items.forEach(i => QTY[i.kode] = i.qty);
+  $('#fPembeli').value = ada.pembeli || ''; $('#fTunai').value = ada.tunai || ''; $('#fQris').value = ada.qris || ''; $('#fCat').value = ada.catatan || '';
+  renderItems();
+}
+
+$('#fKirim').onclick = async () => {
+  $('#fErr').textContent = '';
+  const { qty, total } = totals();
+  if (!qty && !confirm('Tidak ada item terjual. Tetap kirim laporan kosong (0 penjualan)?')) return;
+  const b = $('#fKirim'); b.disabled = true; b.textContent = 'Mengirim…';
+  try {
+    const d = await api('/api/laporan', {
+      tanggal: $('#fTgl').value, shift_kode: $('#fShift').value,
+      items: Object.entries(QTY).filter(([, q]) => q > 0).map(([kode, qty]) => ({ kode, qty })),
+      pembeli: +$('#fPembeli').value || 0, tunai: +$('#fTunai').value || 0, qris: +$('#fQris').value || 0, catatan: $('#fCat').value,
+    });
+    localStorage.removeItem('st_draft');
+    toast(`Laporan terkirim ✓ ${num(d.total_qty)} item · ${rp(d.total_rp)}`);
+    await muatRiwayat(); cekLaporanAda();
+  } catch (e) { $('#fErr').textContent = e.message; b.disabled = false; b.textContent = 'Kirim Laporan'; }
+};
+
+async function muatRiwayat() {
+  try { RIWAYAT = await api('/api/laporan/saya'); } catch (e) { RIWAYAT = []; }
+  $('#rList').innerHTML = RIWAYAT.length ? RIWAYAT.map(r => `
+    <div class="rw">
+      <div style="display:flex;justify-content:space-between"><b>${tglID(r.tanggal)} · ${esc(r.shift)}</b>${r.dikunci ? '<span class="badge lock">Dikunci</span>' : '<span class="badge ok">Terkirim</span>'}</div>
+      <div class="mut">${num(r.total_qty)} item · <b style="color:var(--ink)">${rp(r.total_rp)}</b> · ${num(r.pembeli)} pembeli · Tunai ${rp(r.tunai)} · QRIS ${rp(r.qris)}</div>
+      ${r.items.length ? `<div class="mut" style="margin-top:4px">${r.items.map(i => `${esc(i.nama)} ×${i.qty}`).join(', ')}</div>` : ''}
+      ${r.catatan ? `<div class="mut" style="margin-top:4px">📝 ${esc(r.catatan)}</div>` : ''}
+    </div>`).join('') : '<span class="mut">Belum ada laporan.</span>';
+}
+
+// ---------- tabs & akun ----------
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  ['input', 'riwayat', 'akun'].forEach(t => $('#t' + t[0].toUpperCase() + t.slice(1)).classList.toggle('hide', t !== b.dataset.t));
+});
+$('#pBtn').onclick = async () => {
+  $('#pErr').textContent = '';
+  try { await api('/api/pin', { pin_lama: $('#pLama').value, pin_baru: $('#pBaru').value }); toast('PIN berhasil diganti'); $('#pLama').value = $('#pBaru').value = ''; }
+  catch (e) { $('#pErr').textContent = e.message; }
+};
+
+boot();
+</script>
+</body>
+</html>

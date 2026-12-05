@@ -1,0 +1,226 @@
+// Stand Tunjungan — Cloudflare Worker + Neon Postgres
+// Secret: DATABASE_URL (wajib), APP_SECRET (disarankan) — Worker → Settings → Variables and Secrets
+import { neon } from '@neondatabase/serverless';
+
+const json = (data, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+const err = (msg, status = 400) => json({ error: msg }, status);
+
+const enc = new TextEncoder();
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+const b64u = s => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+
+// PIN disimpan sebagai sha256('stand-tunjungan:' + PIN) — sama dengan schema.sql
+const hashPin = async pin => hex(await crypto.subtle.digest('SHA-256', enc.encode('stand-tunjungan:' + pin)));
+
+async function hmac(secret, data) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, enc.encode(data)));
+}
+const secretOf = env => env.APP_SECRET || env.DATABASE_URL;
+
+async function makeToken(env, user) {
+  const body = b64u(JSON.stringify({ id: user.id, role: user.role, nama: user.nama, exp: Date.now() + 1000 * 60 * 60 * 24 * 14 }));
+  return body + '.' + await hmac(secretOf(env), body);
+}
+async function readToken(env, req) {
+  const t = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const [body, sig] = t.split('.');
+  if (!body || !sig || sig !== await hmac(secretOf(env), body)) return null;
+  try { const p = JSON.parse(unb64u(body)); return p.exp > Date.now() ? p : null; } catch { return null; }
+}
+
+const int = (v, min = 0, max = 1e12) => Math.min(max, Math.max(min, parseInt(v) || 0));
+const str = (v, n = 120) => String(v ?? '').trim().slice(0, n);
+const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
+// tanggal hari ini WIB
+const todayWIB = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const p = url.pathname;
+    if (!p.startsWith('/api/')) return env.ASSETS.fetch(req);
+    if (!env.DATABASE_URL) return err('DATABASE_URL belum diset', 500);
+    const sql = neon(env.DATABASE_URL);
+    const M = req.method;
+
+    try {
+      // ---------- publik ----------
+      // daftar nama promotor aktif + shift (untuk layar login & form)
+      if (p === '/api/meta' && M === 'GET') {
+        const [promotor, shift] = await Promise.all([
+          sql`SELECT id,nama FROM pengguna WHERE role='promotor' AND aktif ORDER BY nama`,
+          sql`SELECT kode,nama,jam_mulai,jam_selesai FROM shift WHERE aktif ORDER BY urut`,
+        ]);
+        return json({ promotor, shift, hari_ini: todayWIB() });
+      }
+
+      if (p === '/api/login' && M === 'POST') {
+        const b = await req.json();
+        const role = b.role === 'spv' ? 'spv' : 'promotor';
+        const h = await hashPin(str(b.pin, 20));
+        const rows = role === 'spv'
+          ? await sql`SELECT id,nama,role FROM pengguna WHERE role='spv' AND aktif AND lower(nama)=lower(${str(b.nama, 60)}) AND pin_hash=${h}`
+          : await sql`SELECT id,nama,role FROM pengguna WHERE role='promotor' AND aktif AND id=${int(b.id)} AND pin_hash=${h}`;
+        if (!rows.length) return err('Nama atau PIN salah', 401);
+        return json({ token: await makeToken(env, rows[0]), user: rows[0] });
+      }
+
+      // ---------- perlu login ----------
+      const me = await readToken(env, req);
+      if (!me) return err('Sesi habis, silakan login lagi', 401);
+
+      if (p === '/api/produk' && M === 'GET') {
+        return json(await sql`SELECT kode,nama,kategori,satuan,harga FROM produk WHERE aktif ORDER BY urut,nama`);
+      }
+
+      // ganti PIN sendiri
+      if (p === '/api/pin' && M === 'POST') {
+        const b = await req.json();
+        const baru = str(b.pin_baru, 20);
+        if (!/^\d{4,8}$/.test(baru)) return err('PIN baru harus 4–8 angka');
+        const r = await sql`UPDATE pengguna SET pin_hash=${await hashPin(baru)} WHERE id=${me.id} AND pin_hash=${await hashPin(str(b.pin_lama, 20))} RETURNING id`;
+        return r.length ? json({ ok: true }) : err('PIN lama salah');
+      }
+
+      // ---------- PROMOTOR ----------
+      if (p === '/api/laporan' && M === 'POST') {
+        if (me.role !== 'promotor') return err('Khusus promotor', 403);
+        const b = await req.json();
+        const tanggal = isDate(b.tanggal) ? b.tanggal : todayWIB();
+        const shiftKode = str(b.shift_kode, 20);
+        const sh = await sql`SELECT kode FROM shift WHERE kode=${shiftKode} AND aktif`;
+        if (!sh.length) return err('Shift tidak valid');
+        // harga diambil dari database, bukan dari HP
+        const qtyMap = {};
+        for (const i of (Array.isArray(b.items) ? b.items : []).slice(0, 300)) {
+          const q = int(i.qty, 0, 100000); if (q > 0) qtyMap[str(i.kode, 30)] = q;
+        }
+        const kodes = Object.keys(qtyMap);
+        const prods = kodes.length ? await sql`SELECT kode,nama,harga FROM produk WHERE kode = ANY(${kodes})` : [];
+        const items = prods.map(x => ({ kode: x.kode, nama: x.nama, qty: qtyMap[x.kode], harga: x.harga, subtotal: qtyMap[x.kode] * x.harga }));
+        const total_qty = items.reduce((a, i) => a + i.qty, 0);
+        const total_rp = items.reduce((a, i) => a + i.subtotal, 0);
+
+        const lock = await sql`SELECT dikunci FROM laporan WHERE tanggal=${tanggal} AND shift_kode=${shiftKode} AND promotor_id=${me.id}`;
+        if (lock[0]?.dikunci) return err('Laporan shift ini sudah dikunci SPV, tidak bisa diubah');
+
+        const vals = [int(b.pembeli, 0, 100000), int(b.tunai), int(b.qris), str(b.catatan, 500) || null];
+        const r = await sql.transaction(tx => [
+          tx`INSERT INTO laporan (tanggal,shift_kode,promotor_id,total_qty,total_rp,pembeli,tunai,qris,catatan)
+             VALUES (${tanggal},${shiftKode},${me.id},${total_qty},${total_rp},${vals[0]},${vals[1]},${vals[2]},${vals[3]})
+             ON CONFLICT (tanggal,shift_kode,promotor_id) DO UPDATE SET total_qty=EXCLUDED.total_qty,total_rp=EXCLUDED.total_rp,
+               pembeli=EXCLUDED.pembeli,tunai=EXCLUDED.tunai,qris=EXCLUDED.qris,catatan=EXCLUDED.catatan,diubah=now()
+             WHERE NOT laporan.dikunci RETURNING id`,
+          tx`DELETE FROM laporan_item WHERE laporan_id = (SELECT id FROM laporan WHERE tanggal=${tanggal} AND shift_kode=${shiftKode} AND promotor_id=${me.id} AND NOT dikunci)`,
+          tx`INSERT INTO laporan_item (laporan_id,kode_produk,nama_produk,qty,harga,subtotal)
+             SELECT l.id, x->>'kode', x->>'nama', (x->>'qty')::int, (x->>'harga')::int, (x->>'subtotal')::bigint
+             FROM laporan l, jsonb_array_elements(${JSON.stringify(items)}::jsonb) x
+             WHERE l.tanggal=${tanggal} AND l.shift_kode=${shiftKode} AND l.promotor_id=${me.id} AND NOT l.dikunci`,
+        ]);
+        if (!r[0].length) return err('Laporan sudah dikunci SPV');
+        return json({ ok: true, id: r[0][0].id, total_qty, total_rp });
+      }
+
+      // riwayat laporan milik promotor (30 terakhir)
+      if (p === '/api/laporan/saya' && M === 'GET') {
+        const rows = await sql`SELECT l.id,l.tanggal::text,l.shift_kode,s.nama shift,l.total_qty,l.total_rp,l.pembeli,l.tunai,l.qris,l.catatan,l.dikunci,l.diubah,
+            COALESCE((SELECT json_agg(json_build_object('kode',kode_produk,'nama',nama_produk,'qty',qty,'harga',harga,'subtotal',subtotal) ORDER BY nama_produk) FROM laporan_item WHERE laporan_id=l.id),'[]') items
+          FROM laporan l JOIN shift s ON s.kode=l.shift_kode WHERE l.promotor_id=${me.id} ORDER BY l.tanggal DESC, s.urut DESC LIMIT 30`;
+        return json(rows);
+      }
+
+      // ---------- SPV ----------
+      if (me.role !== 'spv') return err('Khusus SPV', 403);
+
+      if (p === '/api/dashboard' && M === 'GET') {
+        const dari = isDate(url.searchParams.get('dari')) ? url.searchParams.get('dari') : todayWIB();
+        const sampai = isDate(url.searchParams.get('sampai')) ? url.searchParams.get('sampai') : dari;
+        const [ringkas, harian, perPromotor, perProduk, perShift, laporan, belum] = await Promise.all([
+          sql`SELECT COALESCE(sum(total_rp),0)::bigint omzet, COALESCE(sum(total_qty),0)::int qty, COALESCE(sum(pembeli),0)::int pembeli,
+                     COALESCE(sum(tunai),0)::bigint tunai, COALESCE(sum(qris),0)::bigint qris, count(*)::int laporan
+              FROM laporan WHERE tanggal BETWEEN ${dari} AND ${sampai}`,
+          sql`SELECT d::date::text tanggal, COALESCE(sum(l.total_rp),0)::bigint omzet, COALESCE(sum(l.total_qty),0)::int qty
+              FROM generate_series(${dari}::date, ${sampai}::date, interval '1 day') d
+              LEFT JOIN laporan l ON l.tanggal = d::date GROUP BY d ORDER BY d`,
+          sql`SELECT u.nama, count(l.id)::int laporan, COALESCE(sum(l.total_rp),0)::bigint omzet, COALESCE(sum(l.total_qty),0)::int qty, COALESCE(sum(l.pembeli),0)::int pembeli
+              FROM pengguna u LEFT JOIN laporan l ON l.promotor_id=u.id AND l.tanggal BETWEEN ${dari} AND ${sampai}
+              WHERE u.role='promotor' AND (u.aktif OR l.id IS NOT NULL) GROUP BY u.id,u.nama ORDER BY omzet DESC, u.nama`,
+          sql`SELECT i.kode_produk kode, max(i.nama_produk) nama, sum(i.qty)::int qty, sum(i.subtotal)::bigint omzet
+              FROM laporan_item i JOIN laporan l ON l.id=i.laporan_id WHERE l.tanggal BETWEEN ${dari} AND ${sampai}
+              GROUP BY i.kode_produk ORDER BY qty DESC`,
+          sql`SELECT s.kode, s.nama, count(l.id)::int laporan, COALESCE(sum(l.total_rp),0)::bigint omzet, COALESCE(sum(l.total_qty),0)::int qty
+              FROM shift s LEFT JOIN laporan l ON l.shift_kode=s.kode AND l.tanggal BETWEEN ${dari} AND ${sampai}
+              GROUP BY s.kode,s.nama,s.urut ORDER BY s.urut`,
+          sql`SELECT l.id,l.tanggal::text,s.nama shift,u.nama promotor,l.total_qty,l.total_rp,l.pembeli,l.tunai,l.qris,l.catatan,l.dikunci,l.diubah,
+                COALESCE((SELECT json_agg(json_build_object('kode',kode_produk,'nama',nama_produk,'qty',qty,'harga',harga,'subtotal',subtotal) ORDER BY nama_produk) FROM laporan_item WHERE laporan_id=l.id),'[]') items
+              FROM laporan l JOIN shift s ON s.kode=l.shift_kode JOIN pengguna u ON u.id=l.promotor_id
+              WHERE l.tanggal BETWEEN ${dari} AND ${sampai} ORDER BY l.tanggal DESC, s.urut DESC LIMIT 500`,
+          // shift hari ini yang belum ada laporannya
+          sql`SELECT s.nama, s.jam_mulai, s.jam_selesai FROM shift s WHERE s.aktif
+              AND NOT EXISTS (SELECT 1 FROM laporan l WHERE l.shift_kode=s.kode AND l.tanggal=${todayWIB()}) ORDER BY s.urut`,
+        ]);
+        return json({ dari, sampai, ringkas: ringkas[0], harian, perPromotor, perProduk, perShift, laporan, belum_lapor_hari_ini: belum });
+      }
+
+      // kunci / buka kunci laporan
+      if (p === '/api/laporan/kunci' && M === 'POST') {
+        const b = await req.json();
+        await sql`UPDATE laporan SET dikunci=${!!b.kunci} WHERE id=${int(b.id)}`;
+        return json({ ok: true });
+      }
+
+      // --- master produk ---
+      if (p === '/api/admin/produk' && M === 'GET')
+        return json(await sql`SELECT kode,nama,kategori,satuan,harga,urut,aktif FROM produk ORDER BY urut,nama`);
+      if (p === '/api/admin/produk' && M === 'POST') {
+        const b = await req.json();
+        const kode = str(b.kode, 30).toUpperCase();
+        if (!kode || !str(b.nama)) return err('Kode dan nama wajib diisi');
+        await sql`INSERT INTO produk (kode,nama,kategori,satuan,harga,urut,aktif) VALUES
+          (${kode},${str(b.nama)},${str(b.kategori, 40) || null},${str(b.satuan, 15) || 'pak'},${int(b.harga)},${int(b.urut, -9999, 9999)},${b.aktif !== false})
+          ON CONFLICT (kode) DO UPDATE SET nama=EXCLUDED.nama,kategori=EXCLUDED.kategori,satuan=EXCLUDED.satuan,harga=EXCLUDED.harga,urut=EXCLUDED.urut,aktif=EXCLUDED.aktif,diubah=now()`;
+        return json({ ok: true });
+      }
+
+      // --- master promotor ---
+      if (p === '/api/admin/promotor' && M === 'GET')
+        return json(await sql`SELECT id,nama,hp,aktif FROM pengguna WHERE role='promotor' ORDER BY aktif DESC, nama`);
+      if (p === '/api/admin/promotor' && M === 'POST') {
+        const b = await req.json();
+        const nama = str(b.nama, 60), pin = str(b.pin, 20);
+        if (!nama) return err('Nama wajib diisi');
+        if (pin && !/^\d{4,8}$/.test(pin)) return err('PIN harus 4–8 angka');
+        if (b.id) {
+          await sql`UPDATE pengguna SET nama=${nama}, hp=${str(b.hp, 20) || null}, aktif=${b.aktif !== false} WHERE id=${int(b.id)} AND role='promotor'`;
+          if (pin) await sql`UPDATE pengguna SET pin_hash=${await hashPin(pin)} WHERE id=${int(b.id)} AND role='promotor'`;
+        } else {
+          if (!pin) return err('PIN wajib untuk promotor baru');
+          const ada = await sql`SELECT 1 FROM pengguna WHERE role='promotor' AND lower(nama)=lower(${nama})`;
+          if (ada.length) return err('Nama promotor sudah ada');
+          await sql`INSERT INTO pengguna (nama,role,pin_hash,hp) VALUES (${nama},'promotor',${await hashPin(pin)},${str(b.hp, 20) || null})`;
+        }
+        return json({ ok: true });
+      }
+
+      // --- master shift ---
+      if (p === '/api/admin/shift' && M === 'GET')
+        return json(await sql`SELECT kode,nama,jam_mulai,jam_selesai,urut,aktif FROM shift ORDER BY urut`);
+      if (p === '/api/admin/shift' && M === 'POST') {
+        const b = await req.json();
+        const kode = str(b.kode, 20).toUpperCase();
+        const jam = v => /^\d{2}:\d{2}$/.test(v || '') ? v : null;
+        if (!kode || !str(b.nama) || !jam(b.jam_mulai) || !jam(b.jam_selesai)) return err('Kode, nama, jam mulai & selesai (HH:MM) wajib');
+        await sql`INSERT INTO shift (kode,nama,jam_mulai,jam_selesai,urut,aktif) VALUES (${kode},${str(b.nama, 40)},${b.jam_mulai},${b.jam_selesai},${int(b.urut, 0, 99)},${b.aktif !== false})
+          ON CONFLICT (kode) DO UPDATE SET nama=EXCLUDED.nama,jam_mulai=EXCLUDED.jam_mulai,jam_selesai=EXCLUDED.jam_selesai,urut=EXCLUDED.urut,aktif=EXCLUDED.aktif`;
+        return json({ ok: true });
+      }
+
+      return err('Tidak ditemukan', 404);
+    } catch (e) {
+      return err('Server error: ' + (e.message || e), 500);
+    }
+  },
+};

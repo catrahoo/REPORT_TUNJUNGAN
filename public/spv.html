@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#8a1c1c">
+<title>SPV Dashboard · Stand Tunjungan</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/chart.umd.min.js"></script>
+<style>
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.kpi div{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:12px}
+.kpi span{display:block;font-size:12px;color:var(--mut)}
+.kpi b{font-size:20px;font-variant-numeric:tabular-nums}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:760px){.grid2{grid-template-columns:1fr}}
+.filter{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:12px}
+.filter>div{flex:0 0 auto}
+.filter input{width:150px}
+.alert{background:#fff6e5;border:1px solid #f0d9a8;color:var(--warn);padding:10px 12px;border-radius:10px;font-size:13px;margin-bottom:12px}
+tr.det td{background:#faf8f4;font-size:12px}
+.edit td input,.edit td select{padding:6px;font-size:13px}
+.chartbox{height:240px}
+</style>
+</head>
+<body>
+
+<section id="vLogin" class="hide">
+  <div class="login card">
+    <div class="brand"><b>Stand Tunjungan</b><span class="mut">Dashboard SPV</span></div>
+    <label>Nama SPV</label><input id="lNama" value="SPV" autocomplete="username">
+    <label>PIN</label><input id="lPin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password">
+    <div class="err" id="lErr"></div>
+    <button class="btn" id="lBtn">Masuk</button>
+    <p class="mut" style="text-align:center;margin-top:14px"><a href="/">Halaman Promotor</a></p>
+  </div>
+</section>
+
+<section id="vApp" class="hide">
+  <header><h1>Stand Tunjungan · Dashboard SPV<small id="hUser"></small></h1><button id="bOut">Keluar</button></header>
+  <main>
+    <div class="tabs">
+      <button data-t="dash" class="on">Dashboard</button>
+      <button data-t="lap">Laporan</button>
+      <button data-t="produk">Produk & Harga</button>
+      <button data-t="promotor">Promotor</button>
+      <button data-t="shift">Shift</button>
+      <button data-t="akun">Akun</button>
+    </div>
+
+    <div class="filter" id="flt">
+      <div><label>Dari</label><input type="date" id="fDari"></div>
+      <div><label>Sampai</label><input type="date" id="fSampai"></div>
+      <div><button class="btn sm alt" data-p="0">Hari ini</button></div>
+      <div><button class="btn sm alt" data-p="6">7 hari</button></div>
+      <div><button class="btn sm alt" data-p="m">Bulan ini</button></div>
+      <div><button class="btn sm" id="fGo">Tampilkan</button></div>
+    </div>
+
+    <!-- DASHBOARD -->
+    <div id="tDash">
+      <div id="dBelum"></div>
+      <div class="kpi" id="dKpi"></div>
+      <div class="card"><h2>Tren Penjualan Harian</h2><div class="chartbox"><canvas id="cHarian"></canvas></div></div>
+      <div class="grid2">
+        <div class="card"><h2>Per Promotor</h2><div class="tw" id="dProm"></div></div>
+        <div class="card"><h2>Per Shift</h2><div class="tw" id="dShift"></div></div>
+      </div>
+      <div class="card"><h2>Penjualan per Item</h2><div class="tw" id="dProd"></div></div>
+    </div>
+
+    <!-- LAPORAN -->
+    <div id="tLap" class="hide">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <h2 style="margin:0">Laporan Masuk</h2><button class="btn sm" id="bExport">Export Excel</button>
+        </div>
+        <div class="tw" id="lapTbl"></div>
+      </div>
+    </div>
+
+    <!-- PRODUK -->
+    <div id="tProduk" class="hide">
+      <div class="card">
+        <h2>Daftar Item & Harga</h2>
+        <p class="mut" style="margin-top:0">Harga yang dipakai saat promotor kirim laporan. Ubah harga tidak mengubah laporan lama.</p>
+        <div class="tw" id="prodTbl"></div>
+      </div>
+      <div class="card">
+        <h2>Tambah / Update Banyak Sekaligus</h2>
+        <p class="mut" style="margin-top:0">Satu item per baris: <code>KODE ; Nama Item ; Harga ; Kategori(opsional)</code>. Bisa copy dari Excel (kolom dipisah Tab). Kode yang sudah ada akan di-update.</p>
+        <textarea id="bulk" style="min-height:110px" placeholder="3UO-RED ; 3UO Series Red 16 ; 30000 ; 3UO&#10;DM16 ; Diplomat Mild 16 ; 32000 ; Diplomat"></textarea>
+        <div class="err" id="bulkErr"></div>
+        <button class="btn sm" id="bulkBtn">Simpan Semua</button>
+      </div>
+    </div>
+
+    <!-- PROMOTOR -->
+    <div id="tPromotor" class="hide">
+      <div class="card"><h2>Daftar Promotor</h2><div class="tw" id="promTbl"></div></div>
+      <div class="card" style="max-width:480px">
+        <h2>Tambah Promotor</h2>
+        <label>Nama</label><input id="npNama">
+        <label>No HP (opsional)</label><input id="npHp" inputmode="tel">
+        <label>PIN awal (4–8 angka)</label><input id="npPin" inputmode="numeric" maxlength="8">
+        <div class="err" id="npErr"></div>
+        <button class="btn sm" id="npBtn">Tambah</button>
+      </div>
+    </div>
+
+    <!-- SHIFT -->
+    <div id="tShift" class="hide">
+      <div class="card"><h2>Jadwal Shift</h2><p class="mut" style="margin-top:0">Shift yang lewat tengah malam (mis. 20:00–02:00) dicatat di tanggal mulai shift.</p><div class="tw" id="shiftTbl"></div></div>
+    </div>
+
+    <!-- AKUN -->
+    <div id="tAkun" class="hide">
+      <div class="card" style="max-width:420px">
+        <h2>Ganti PIN SPV</h2>
+        <label>PIN lama</label><input id="pLama" type="password" inputmode="numeric" maxlength="8">
+        <label>PIN baru (4–8 angka)</label><input id="pBaru" type="password" inputmode="numeric" maxlength="8">
+        <div class="err" id="pErr"></div>
+        <button class="btn sm" id="pBtn">Simpan PIN</button>
+      </div>
+    </div>
+  </main>
+</section>
+
+<footer>Develop Program By Nurman Catra</footer>
+
+<script src="/common.js"></script>
+<script src="/xlsx.full.min.js" defer></script>
+<script>
+const KEY = 'st_spv_token';
+const api = makeApi(KEY, () => location.reload());
+let DATA = null, chart = null, TAB = 'dash';
+
+// ---------- login ----------
+$('#lBtn').onclick = async () => {
+  $('#lErr').textContent = '';
+  try {
+    const d = await api('/api/login', { role: 'spv', nama: $('#lNama').value, pin: $('#lPin').value });
+    localStorage.setItem(KEY, d.token); localStorage.setItem('st_spv_user', JSON.stringify(d.user)); location.reload();
+  } catch (e) { $('#lErr').textContent = e.message; }
+};
+$('#lPin').onkeydown = e => { if (e.key === 'Enter') $('#lBtn').click(); };
+$('#bOut').onclick = () => { localStorage.removeItem(KEY); location.reload(); };
+
+// ---------- tanggal ----------
+const wib = (d = 0) => new Date(Date.now() + 7 * 3600e3 - d * 864e5).toISOString().slice(0, 10);
+function preset(p) {
+  $('#fSampai').value = wib();
+  $('#fDari').value = p === 'm' ? wib().slice(0, 8) + '01' : wib(+p);
+  muat();
+}
+document.querySelectorAll('#flt [data-p]').forEach(b => b.onclick = () => preset(b.dataset.p));
+$('#fGo').onclick = () => muat();
+
+// ---------- app ----------
+function startApp() {
+  $('#vApp').classList.remove('hide');
+  $('#hUser').textContent = JSON.parse(localStorage.getItem('st_spv_user') || '{}').nama || '';
+  $('#fDari').value = $('#fSampai').value = wib();
+  muat();
+}
+
+async function muat() {
+  try { DATA = await api(`/api/dashboard?dari=${$('#fDari').value}&sampai=${$('#fSampai').value}`); }
+  catch (e) { return toast(e.message); }
+  renderDash(); renderLap();
+}
+
+function tbl(head, rows) {
+  return `<table><thead><tr>${head.map(h => `<th class="${h[1] || ''}">${h[0]}</th>`).join('')}</tr></thead><tbody>${rows || `<tr><td colspan="${head.length}" class="mut">Belum ada data</td></tr>`}</tbody></table>`;
+}
+
+function renderDash() {
+  const r = DATA.ringkas;
+  $('#dBelum').innerHTML = DATA.belum_lapor_hari_ini.length
+    ? `<div class="alert">⚠️ Hari ini belum ada laporan untuk: <b>${DATA.belum_lapor_hari_ini.map(s => `${esc(s.nama)} (${s.jam_mulai}–${s.jam_selesai})`).join(', ')}</b></div>` : '';
+  const selisih = (+r.tunai + +r.qris) - +r.omzet;
+  $('#dKpi').innerHTML = [
+    ['Omzet', rp(r.omzet)], ['Item Terjual', num(r.qty)], ['Pembeli', num(r.pembeli)],
+    ['Rata-rata / Pembeli', rp(r.pembeli ? Math.round(r.omzet / r.pembeli) : 0)],
+    ['Tunai', rp(r.tunai)], ['QRIS / Transfer', rp(r.qris)],
+    ['Selisih Setoran', `<span style="color:${selisih ? 'var(--pri2)' : 'var(--ok)'}">${rp(selisih)}</span>`], ['Jumlah Laporan', num(r.laporan)],
+  ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
+
+  $('#dProm').innerHTML = tbl([['Promotor'], ['Laporan', 'n'], ['Item', 'n'], ['Pembeli', 'n'], ['Omzet', 'n']],
+    DATA.perPromotor.map(x => `<tr><td>${esc(x.nama)}</td><td class="n">${x.laporan}</td><td class="n">${num(x.qty)}</td><td class="n">${num(x.pembeli)}</td><td class="n">${rp(x.omzet)}</td></tr>`).join(''));
+  $('#dShift').innerHTML = tbl([['Shift'], ['Laporan', 'n'], ['Item', 'n'], ['Omzet', 'n']],
+    DATA.perShift.map(x => `<tr><td>${esc(x.nama)}</td><td class="n">${x.laporan}</td><td class="n">${num(x.qty)}</td><td class="n">${rp(x.omzet)}</td></tr>`).join(''));
+  const totQ = DATA.perProduk.reduce((a, x) => a + x.qty, 0) || 1;
+  $('#dProd').innerHTML = tbl([['Kode'], ['Item'], ['Qty', 'n'], ['Porsi', 'n'], ['Omzet', 'n']],
+    DATA.perProduk.map(x => `<tr><td>${esc(x.kode)}</td><td>${esc(x.nama)}</td><td class="n">${num(x.qty)}</td><td class="n">${(x.qty / totQ * 100).toFixed(1)}%</td><td class="n">${rp(x.omzet)}</td></tr>`).join(''));
+
+  if (window.Chart) {
+    chart && chart.destroy();
+    chart = new Chart($('#cHarian'), {
+      data: {
+        labels: DATA.harian.map(h => new Date(h.tanggal + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })),
+        datasets: [
+          { type: 'bar', label: 'Omzet (Rp)', data: DATA.harian.map(h => +h.omzet), backgroundColor: '#8a1c1c', yAxisID: 'y' },
+          { type: 'line', label: 'Item', data: DATA.harian.map(h => h.qty), borderColor: '#b26b00', backgroundColor: '#b26b00', yAxisID: 'y1', tension: .3 },
+        ],
+      },
+      options: {
+        maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+        scales: { y: { beginAtZero: true, ticks: { callback: v => (v / 1000).toLocaleString('id-ID') + 'rb' } }, y1: { beginAtZero: true, position: 'right', grid: { display: false } } },
+      },
+    });
+  }
+}
+
+function renderLap() {
+  $('#lapTbl').innerHTML = tbl([['Tanggal'], ['Shift'], ['Promotor'], ['Item', 'n'], ['Omzet', 'n'], ['Pembeli', 'n'], ['Tunai', 'n'], ['QRIS', 'n'], ['Status'], ['']],
+    DATA.laporan.map(l => `<tr>
+      <td>${tglID(l.tanggal)}</td><td>${esc(l.shift)}</td><td>${esc(l.promotor)}</td>
+      <td class="n">${num(l.total_qty)}</td><td class="n">${rp(l.total_rp)}</td><td class="n">${num(l.pembeli)}</td><td class="n">${rp(l.tunai)}</td><td class="n">${rp(l.qris)}</td>
+      <td>${l.dikunci ? '<span class="badge lock">Dikunci</span>' : '<span class="badge ok">Terbuka</span>'}</td>
+      <td style="white-space:nowrap"><button class="btn sm alt" data-det="${l.id}">Detail</button> <button class="btn sm alt" data-kunci="${l.id}" data-v="${l.dikunci ? 0 : 1}">${l.dikunci ? 'Buka' : 'Kunci'}</button></td></tr>
+      <tr class="det hide" id="det${l.id}"><td colspan="10">${l.items.length ? l.items.map(i => `${esc(i.nama)} × ${i.qty} @ ${rp(i.harga)} = <b>${rp(i.subtotal)}</b>`).join('<br>') : 'Tidak ada item'}${l.catatan ? `<br>📝 ${esc(l.catatan)}` : ''}<br><span class="mut">Update terakhir: ${new Date(l.diubah).toLocaleString('id-ID')}</span></td></tr>`).join(''));
+}
+$('#lapTbl').addEventListener('click', async e => {
+  const d = e.target.dataset;
+  if (d.det) $('#det' + d.det).classList.toggle('hide');
+  if (d.kunci) { try { await api('/api/laporan/kunci', { id: +d.kunci, kunci: d.v === '1' }); muat(); } catch (er) { toast(er.message); } }
+});
+
+$('#bExport').onclick = () => {
+  if (!window.XLSX || !DATA) return toast('Tunggu sebentar…');
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.laporan.map(l => ({
+    Tanggal: l.tanggal, Shift: l.shift, Promotor: l.promotor, Item: l.total_qty, Omzet: +l.total_rp, Pembeli: l.pembeli, Tunai: +l.tunai, QRIS: +l.qris, Catatan: l.catatan || '', Dikunci: l.dikunci ? 'Ya' : 'Tidak' }))), 'Laporan');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.laporan.flatMap(l => l.items.map(i => ({
+    Tanggal: l.tanggal, Shift: l.shift, Promotor: l.promotor, Kode: i.kode, Item: i.nama, Qty: i.qty, Harga: i.harga, Subtotal: +i.subtotal })))), 'Detail Item');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.perProduk.map(x => ({ Kode: x.kode, Item: x.nama, Qty: x.qty, Omzet: +x.omzet }))), 'Per Item');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.perPromotor.map(x => ({ Promotor: x.nama, Laporan: x.laporan, Item: x.qty, Pembeli: x.pembeli, Omzet: +x.omzet }))), 'Per Promotor');
+  XLSX.writeFile(wb, `Stand_Tunjungan_${DATA.dari}_sd_${DATA.sampai}.xlsx`);
+};
+
+// ---------- produk ----------
+async function muatProduk() {
+  const rows = await api('/api/admin/produk');
+  $('#prodTbl').innerHTML = tbl([['Kode'], ['Nama'], ['Kategori'], ['Satuan'], ['Harga', 'n'], ['Urut', 'n'], ['Aktif'], ['']],
+    rows.map(p => `<tr class="edit" data-k="${esc(p.kode)}">
+      <td><b>${esc(p.kode)}</b></td><td><input name="nama" value="${esc(p.nama)}"></td><td><input name="kategori" value="${esc(p.kategori || '')}"></td>
+      <td><input name="satuan" value="${esc(p.satuan)}" style="width:70px"></td><td><input name="harga" type="number" value="${p.harga}" style="width:100px"></td>
+      <td><input name="urut" type="number" value="${p.urut}" style="width:60px"></td><td><input name="aktif" type="checkbox" ${p.aktif ? 'checked' : ''} style="width:auto"></td>
+      <td><button class="btn sm" data-save>Simpan</button></td></tr>`).join('')
+    + `<tr class="edit" data-new><td><input name="kode" placeholder="KODE"></td><td><input name="nama" placeholder="Nama item"></td><td><input name="kategori"></td>
+      <td><input name="satuan" value="pak" style="width:70px"></td><td><input name="harga" type="number" placeholder="0" style="width:100px"></td>
+      <td><input name="urut" type="number" value="${rows.length + 1}" style="width:60px"></td><td><input name="aktif" type="checkbox" checked style="width:auto"></td>
+      <td><button class="btn sm" data-save>+ Tambah</button></td></tr>`);
+}
+$('#prodTbl').addEventListener('click', async e => {
+  if (!('save' in e.target.dataset)) return;
+  const tr = e.target.closest('tr'), v = n => tr.querySelector(`[name=${n}]`);
+  try {
+    await api('/api/admin/produk', { kode: tr.dataset.k || v('kode').value, nama: v('nama').value, kategori: v('kategori').value, satuan: v('satuan').value,
+      harga: +v('harga').value, urut: +v('urut').value, aktif: v('aktif').checked });
+    toast('Tersimpan'); muatProduk();
+  } catch (er) { toast(er.message); }
+});
+$('#bulkBtn').onclick = async () => {
+  $('#bulkErr').textContent = '';
+  const lines = $('#bulk').value.split('\n').map(l => l.trim()).filter(Boolean);
+  let ok = 0, n = 0;
+  for (const l of lines) {
+    const [kode, nama, harga, kategori] = l.split(/\t|;/).map(s => (s || '').trim());
+    n++;
+    try { await api('/api/admin/produk', { kode, nama, harga: +String(harga).replace(/\D/g, ''), kategori, urut: n }); ok++; }
+    catch (er) { $('#bulkErr').textContent += `Baris ${n}: ${er.message}. `; }
+  }
+  toast(`${ok} dari ${lines.length} item tersimpan`); if (ok) { $('#bulk').value = ''; muatProduk(); }
+};
+
+// ---------- promotor ----------
+async function muatPromotor() {
+  const rows = await api('/api/admin/promotor');
+  $('#promTbl').innerHTML = tbl([['Nama'], ['No HP'], ['Reset PIN'], ['Aktif'], ['']],
+    rows.map(p => `<tr class="edit" data-id="${p.id}"><td><input name="nama" value="${esc(p.nama)}"></td><td><input name="hp" value="${esc(p.hp || '')}"></td>
+      <td><input name="pin" placeholder="kosongkan" inputmode="numeric" maxlength="8" style="width:110px"></td>
+      <td><input name="aktif" type="checkbox" ${p.aktif ? 'checked' : ''} style="width:auto"></td><td><button class="btn sm" data-save>Simpan</button></td></tr>`).join(''));
+}
+$('#promTbl').addEventListener('click', async e => {
+  if (!('save' in e.target.dataset)) return;
+  const tr = e.target.closest('tr'), v = n => tr.querySelector(`[name=${n}]`);
+  try { await api('/api/admin/promotor', { id: +tr.dataset.id, nama: v('nama').value, hp: v('hp').value, pin: v('pin').value, aktif: v('aktif').checked }); toast('Tersimpan'); muatPromotor(); }
+  catch (er) { toast(er.message); }
+});
+$('#npBtn').onclick = async () => {
+  $('#npErr').textContent = '';
+  try { await api('/api/admin/promotor', { nama: $('#npNama').value, hp: $('#npHp').value, pin: $('#npPin').value }); toast('Promotor ditambahkan'); $('#npNama').value = $('#npHp').value = $('#npPin').value = ''; muatPromotor(); }
+  catch (er) { $('#npErr').textContent = er.message; }
+};
+
+// ---------- shift ----------
+async function muatShift() {
+  const rows = await api('/api/admin/shift');
+  const row = (s, baru) => `<tr class="edit" ${baru ? 'data-new' : `data-k="${esc(s.kode)}"`}>
+    <td>${baru ? '<input name="kode" placeholder="KODE" style="width:90px">' : `<b>${esc(s.kode)}</b>`}</td><td><input name="nama" value="${esc(s.nama || '')}"></td>
+    <td><input name="jam_mulai" type="time" value="${s.jam_mulai || ''}"></td><td><input name="jam_selesai" type="time" value="${s.jam_selesai || ''}"></td>
+    <td><input name="urut" type="number" value="${s.urut ?? rows.length + 1}" style="width:60px"></td><td><input name="aktif" type="checkbox" ${s.aktif !== false ? 'checked' : ''} style="width:auto"></td>
+    <td><button class="btn sm" data-save>${baru ? '+ Tambah' : 'Simpan'}</button></td></tr>`;
+  $('#shiftTbl').innerHTML = tbl([['Kode'], ['Nama'], ['Mulai'], ['Selesai'], ['Urut'], ['Aktif'], ['']], rows.map(s => row(s)).join('') + row({}, true));
+}
+$('#shiftTbl').addEventListener('click', async e => {
+  if (!('save' in e.target.dataset)) return;
+  const tr = e.target.closest('tr'), v = n => tr.querySelector(`[name=${n}]`);
+  try { await api('/api/admin/shift', { kode: tr.dataset.k || v('kode').value, nama: v('nama').value, jam_mulai: v('jam_mulai').value, jam_selesai: v('jam_selesai').value, urut: +v('urut').value, aktif: v('aktif').checked }); toast('Tersimpan'); muatShift(); }
+  catch (er) { toast(er.message); }
+});
+
+// ---------- akun ----------
+$('#pBtn').onclick = async () => {
+  $('#pErr').textContent = '';
+  try { await api('/api/pin', { pin_lama: $('#pLama').value, pin_baru: $('#pBaru').value }); toast('PIN berhasil diganti'); $('#pLama').value = $('#pBaru').value = ''; }
+  catch (e) { $('#pErr').textContent = e.message; }
+};
+
+// ---------- tabs ----------
+const TABS = { dash: 'tDash', lap: 'tLap', produk: 'tProduk', promotor: 'tPromotor', shift: 'tShift', akun: 'tAkun' };
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  TAB = b.dataset.t;
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  Object.entries(TABS).forEach(([k, id]) => $('#' + id).classList.toggle('hide', k !== TAB));
+  $('#flt').classList.toggle('hide', !['dash', 'lap'].includes(TAB));
+  ({ produk: muatProduk, promotor: muatPromotor, shift: muatShift }[TAB] || (() => {}))()?.catch?.(e => toast(e.message));
+});
+
+if (localStorage.getItem(KEY)) startApp(); else $('#vLogin').classList.remove('hide');
+</script>
+</body>
+</html>
