@@ -77,3 +77,16 @@ ON CONFLICT (kode) DO NOTHING;
 INSERT INTO pengguna (nama, role, pin_hash)
 VALUES ('SPV','spv', encode(sha256(convert_to('stand-tunjungan:1234','UTF8')),'hex'))
 ON CONFLICT (nama, role) DO NOTHING;
+
+-- item awal (harga diisi menyusul)
+INSERT INTO produk (kode,nama,kategori,satuan,harga,urut) VALUES
+('ALVA12','ALVA12','ALVA','pak',0,1),
+('DHBR12','Wismilak Diplomat Hollow Berry Rush 12','Diplomat Hollow','pak',0,2),
+('DHMR12','Wismilak Diplomat Hollow Mango Rush 12','Diplomat Hollow','pak',0,3),
+('DMPE16','Diplomat Mild Perunggu Edition 16','Diplomat Mild','pak',0,4),
+('DMBPE16','Diplomat Mild Berry Perunggu Edition 16','Diplomat Mild','pak',0,5),
+('WSBT16','Wismilak Slim Berry Tea 16','Wismilak Slim','pak',0,6),
+('WSIT16','Wismilak Slim Ice Tea 16','Wismilak Slim','pak',0,7),
+('WSLT16','Wismilak Slim Lychee Tea 16','Wismilak Slim','pak',0,8),
+('DMM16','Diplomat Mild Matcha 16','Diplomat Mild','pak',0,9)
+ON CONFLICT (kode) DO NOTHING;
