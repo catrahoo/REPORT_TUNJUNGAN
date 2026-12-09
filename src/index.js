@@ -104,15 +104,24 @@ export default {
         const total_qty = items.reduce((a, i) => a + i.qty, 0);
         const total_rp = items.reduce((a, i) => a + i.subtotal, 0);
 
-        const lock = await sql`SELECT dikunci FROM laporan WHERE tanggal=${tanggal} AND shift_kode=${shiftKode} AND promotor_id=${me.id}`;
-        if (lock[0]?.dikunci) return err('Laporan shift ini sudah dikunci SPV, tidak bisa diubah');
+        const catatan = str(b.catatan, 1000);
+        if (!catatan) return err('Catatan wajib diisi');
+        // foto crowd: JPEG terkompres dari HP (data URL), maks 10 foto, ±500 KB per foto
+        const fotos = (Array.isArray(b.fotos) ? b.fotos : []).slice(0, 10)
+          .filter(f => typeof f === 'string' && /^data:image\/(jpeg|webp|png);base64,/.test(f) && f.length < 700000);
+        if (fotos.length && fotos.length < 3) return err('Foto crowd minimal 3');
 
-        const vals = [int(b.pembeli, 0, 100000), int(b.tunai), int(b.qris), str(b.catatan, 500) || null];
+        const lock = await sql`SELECT l.id, l.dikunci, (SELECT count(*)::int FROM laporan_foto f WHERE f.laporan_id=l.id) n_foto
+          FROM laporan l WHERE tanggal=${tanggal} AND shift_kode=${shiftKode} AND promotor_id=${me.id}`;
+        if (lock[0]?.dikunci) return err('Laporan shift ini sudah dikunci SPV, tidak bisa diubah');
+        if (!fotos.length && !(lock[0]?.n_foto >= 3)) return err('Upload foto crowd minimal 3');
+
+        const vals = [int(b.pembeli, 0, 100000), int(b.tunai), int(b.qris), catatan, int(b.photobooth, 0, 100000)];
         const r = await sql.transaction(tx => [
-          tx`INSERT INTO laporan (tanggal,shift_kode,promotor_id,total_qty,total_rp,pembeli,tunai,qris,catatan)
-             VALUES (${tanggal},${shiftKode},${me.id},${total_qty},${total_rp},${vals[0]},${vals[1]},${vals[2]},${vals[3]})
+          tx`INSERT INTO laporan (tanggal,shift_kode,promotor_id,total_qty,total_rp,pembeli,tunai,qris,catatan,photobooth)
+             VALUES (${tanggal},${shiftKode},${me.id},${total_qty},${total_rp},${vals[0]},${vals[1]},${vals[2]},${vals[3]},${vals[4]})
              ON CONFLICT (tanggal,shift_kode,promotor_id) DO UPDATE SET total_qty=EXCLUDED.total_qty,total_rp=EXCLUDED.total_rp,
-               pembeli=EXCLUDED.pembeli,tunai=EXCLUDED.tunai,qris=EXCLUDED.qris,catatan=EXCLUDED.catatan,diubah=now()
+               pembeli=EXCLUDED.pembeli,tunai=EXCLUDED.tunai,qris=EXCLUDED.qris,catatan=EXCLUDED.catatan,photobooth=EXCLUDED.photobooth,diubah=now()
              WHERE NOT laporan.dikunci RETURNING id`,
           tx`DELETE FROM laporan_item WHERE laporan_id = (SELECT id FROM laporan WHERE tanggal=${tanggal} AND shift_kode=${shiftKode} AND promotor_id=${me.id} AND NOT dikunci)`,
           tx`INSERT INTO laporan_item (laporan_id,kode_produk,nama_produk,qty,harga,subtotal)
@@ -121,15 +130,30 @@ export default {
              WHERE l.tanggal=${tanggal} AND l.shift_kode=${shiftKode} AND l.promotor_id=${me.id} AND NOT l.dikunci`,
         ]);
         if (!r[0].length) return err('Laporan sudah dikunci SPV');
-        return json({ ok: true, id: r[0][0].id, total_qty, total_rp });
+        const lapId = r[0][0].id;
+        if (fotos.length) {
+          await sql`DELETE FROM laporan_foto WHERE laporan_id=${lapId}`;
+          for (let i = 0; i < fotos.length; i++)
+            await sql`INSERT INTO laporan_foto (laporan_id,urut,data,ukuran) VALUES (${lapId},${i + 1},${fotos[i]},${Math.round(fotos[i].length * 0.75)})`;
+        }
+        return json({ ok: true, id: lapId, total_qty, total_rp });
       }
 
       // riwayat laporan milik promotor (30 terakhir)
       if (p === '/api/laporan/saya' && M === 'GET') {
-        const rows = await sql`SELECT l.id,l.tanggal::text,l.shift_kode,s.nama shift,l.total_qty,l.total_rp,l.pembeli,l.tunai,l.qris,l.catatan,l.dikunci,l.diubah,
+        const rows = await sql`SELECT l.id,l.tanggal::text,l.shift_kode,s.nama shift,l.total_qty,l.total_rp,l.pembeli,l.photobooth,l.catatan,l.dikunci,l.diubah,
+            (SELECT count(*)::int FROM laporan_foto WHERE laporan_id=l.id) n_foto,
             COALESCE((SELECT json_agg(json_build_object('kode',kode_produk,'nama',nama_produk,'qty',qty,'harga',harga,'subtotal',subtotal) ORDER BY nama_produk) FROM laporan_item WHERE laporan_id=l.id),'[]') items
           FROM laporan l JOIN shift s ON s.kode=l.shift_kode WHERE l.promotor_id=${me.id} ORDER BY l.tanggal DESC, s.urut DESC LIMIT 30`;
         return json(rows);
+      }
+
+      // foto crowd satu laporan (promotor hanya miliknya sendiri)
+      if (p === '/api/laporan/foto' && M === 'GET') {
+        const id = int(url.searchParams.get('id'));
+        const own = me.role === 'spv' ? [1] : await sql`SELECT 1 FROM laporan WHERE id=${id} AND promotor_id=${me.id}`;
+        if (!own.length) return err('Tidak diizinkan', 403);
+        return json((await sql`SELECT data FROM laporan_foto WHERE laporan_id=${id} ORDER BY urut`).map(x => x.data));
       }
 
       // ---------- SPV ----------
@@ -139,13 +163,13 @@ export default {
         const dari = isDate(url.searchParams.get('dari')) ? url.searchParams.get('dari') : todayWIB();
         const sampai = isDate(url.searchParams.get('sampai')) ? url.searchParams.get('sampai') : dari;
         const [ringkas, harian, perPromotor, perProduk, perShift, laporan, belum] = await Promise.all([
-          sql`SELECT COALESCE(sum(total_rp),0)::bigint omzet, COALESCE(sum(total_qty),0)::int qty, COALESCE(sum(pembeli),0)::int pembeli,
+          sql`SELECT COALESCE(sum(total_rp),0)::bigint omzet, COALESCE(sum(total_qty),0)::int qty, COALESCE(sum(pembeli),0)::int pembeli, COALESCE(sum(photobooth),0)::int photobooth,
                      COALESCE(sum(tunai),0)::bigint tunai, COALESCE(sum(qris),0)::bigint qris, count(*)::int laporan
               FROM laporan WHERE tanggal BETWEEN ${dari} AND ${sampai}`,
           sql`SELECT d::date::text tanggal, COALESCE(sum(l.total_rp),0)::bigint omzet, COALESCE(sum(l.total_qty),0)::int qty
               FROM generate_series(${dari}::date, ${sampai}::date, interval '1 day') d
               LEFT JOIN laporan l ON l.tanggal = d::date GROUP BY d ORDER BY d`,
-          sql`SELECT u.nama, count(l.id)::int laporan, COALESCE(sum(l.total_rp),0)::bigint omzet, COALESCE(sum(l.total_qty),0)::int qty, COALESCE(sum(l.pembeli),0)::int pembeli
+          sql`SELECT u.nama, count(l.id)::int laporan, COALESCE(sum(l.total_rp),0)::bigint omzet, COALESCE(sum(l.total_qty),0)::int qty, COALESCE(sum(l.pembeli),0)::int pembeli, COALESCE(sum(l.photobooth),0)::int photobooth
               FROM pengguna u LEFT JOIN laporan l ON l.promotor_id=u.id AND l.tanggal BETWEEN ${dari} AND ${sampai}
               WHERE u.role='promotor' AND (u.aktif OR l.id IS NOT NULL) GROUP BY u.id,u.nama ORDER BY omzet DESC, u.nama`,
           sql`SELECT i.kode_produk kode, max(i.nama_produk) nama, sum(i.qty)::int qty, sum(i.subtotal)::bigint omzet
@@ -154,7 +178,8 @@ export default {
           sql`SELECT s.kode, s.nama, s.jam_mulai, s.jam_selesai, count(l.id)::int laporan, COALESCE(sum(l.total_rp),0)::bigint omzet, COALESCE(sum(l.total_qty),0)::int qty
               FROM shift s LEFT JOIN laporan l ON l.shift_kode=s.kode AND l.tanggal BETWEEN ${dari} AND ${sampai}
               GROUP BY s.kode,s.nama,s.jam_mulai,s.jam_selesai,s.urut ORDER BY s.urut`,
-          sql`SELECT l.id,l.tanggal::text,s.nama shift,u.nama promotor,l.total_qty,l.total_rp,l.pembeli,l.tunai,l.qris,l.catatan,l.dikunci,l.diubah,
+          sql`SELECT l.id,l.tanggal::text,s.nama shift,u.nama promotor,l.total_qty,l.total_rp,l.pembeli,l.photobooth,l.catatan,l.dikunci,l.diubah,
+            (SELECT count(*)::int FROM laporan_foto WHERE laporan_id=l.id) n_foto,
                 COALESCE((SELECT json_agg(json_build_object('kode',kode_produk,'nama',nama_produk,'qty',qty,'harga',harga,'subtotal',subtotal) ORDER BY nama_produk) FROM laporan_item WHERE laporan_id=l.id),'[]') items
               FROM laporan l JOIN shift s ON s.kode=l.shift_kode JOIN pengguna u ON u.id=l.promotor_id
               WHERE l.tanggal BETWEEN ${dari} AND ${sampai} ORDER BY l.tanggal DESC, s.urut DESC LIMIT 500`,

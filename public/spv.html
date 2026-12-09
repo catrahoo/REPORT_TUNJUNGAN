@@ -23,6 +23,8 @@ tr.det td{background:#faf8f4;font-size:12px}
 .chartbox{height:260px;position:relative}
 .hero{background:linear-gradient(90deg,#7a1414,#c0261f);color:#fff;border-radius:var(--r);padding:16px 18px;margin-bottom:12px}
 .hero b{display:block;font-size:19px}.hero span{font-size:12px;opacity:.85}
+tr.det .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px;margin-bottom:8px}
+tr.det .thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
 h2.st{border-left:4px solid var(--pri2);padding-left:8px}
 .kpi small{display:block;font-size:11px;color:var(--mut);margin-top:2px}
 </style>
@@ -225,11 +227,13 @@ function renderDash() {
     ['Rata-rata / Shift', (r.laporan ? r.qty / r.laporan : 0).toLocaleString('id-ID', { maximumFractionDigits: 1 }), 'pack per shift'],
     ['Top Promotor', topProm ? esc(topProm.nama) : '-', topProm ? `${num(topProm.qty)} pack (${topProm.laporan} shift)` : ''],
     ['Top SKU', topSku ? esc(topSku.kode) : '-', topSku ? `${num(topSku.qty)} pack (${(topSku.qty / (totQ || 1) * 100).toFixed(1)}%)` : ''],
-    ['Omzet', rp(r.omzet), `${num(r.pembeli)} pembeli`],
+    ['Omzet', rp(r.omzet), 'total penjualan'],
+    ['Call', num(r.pembeli), `konversi ${r.pembeli ? (r.qty / r.pembeli * 100).toFixed(0) + '%' : '-'} (pack/call)`],
+    ['Photobooth', num(r.photobooth), 'lembar tercetak'],
   ].map(([k, v, s]) => `<div><span>${k}</span><b>${v}</b><small>${s}</small></div>`).join('');
 
-  $('#dProm').innerHTML = tbl([['Promotor'], ['Laporan', 'n'], ['Item', 'n'], ['Pembeli', 'n'], ['Omzet', 'n']],
-    DATA.perPromotor.filter(x => x.laporan).map(x => `<tr><td>${esc(x.nama)}</td><td class="n">${x.laporan}</td><td class="n">${num(x.qty)}</td><td class="n">${num(x.pembeli)}</td><td class="n">${rp(x.omzet)}</td></tr>`).join(''));
+  $('#dProm').innerHTML = tbl([['Promotor'], ['Laporan', 'n'], ['Item', 'n'], ['Call', 'n'], ['Photobooth', 'n'], ['Omzet', 'n']],
+    DATA.perPromotor.filter(x => x.laporan).map(x => `<tr><td>${esc(x.nama)}</td><td class="n">${x.laporan}</td><td class="n">${num(x.qty)}</td><td class="n">${num(x.pembeli)}</td><td class="n">${num(x.photobooth)}</td><td class="n">${rp(x.omzet)}</td></tr>`).join(''));
 
   if (!window.Chart) return;
   Chart.defaults.font.family = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
@@ -281,17 +285,25 @@ function renderDash() {
 }
 
 function renderLap() {
-  $('#lapTbl').innerHTML = tbl([['Tanggal'], ['Shift'], ['Promotor'], ['Item', 'n'], ['Omzet', 'n'], ['Pembeli', 'n'], ['Status'], ['']],
+  $('#lapTbl').innerHTML = tbl([['Tanggal'], ['Shift'], ['Promotor'], ['Item', 'n'], ['Omzet', 'n'], ['Call', 'n'], ['Photobooth', 'n'], ['Foto', 'n'], ['Status'], ['']],
     DATA.laporan.map(l => `<tr>
       <td>${tglID(l.tanggal)}</td><td>${esc(l.shift)}</td><td>${esc(l.promotor)}</td>
-      <td class="n">${num(l.total_qty)}</td><td class="n">${rp(l.total_rp)}</td><td class="n">${num(l.pembeli)}</td>
+      <td class="n">${num(l.total_qty)}</td><td class="n">${rp(l.total_rp)}</td><td class="n">${num(l.pembeli)}</td><td class="n">${num(l.photobooth)}</td><td class="n">${l.n_foto}</td>
       <td>${l.dikunci ? '<span class="badge lock">Dikunci</span>' : '<span class="badge ok">Terbuka</span>'}</td>
       <td style="white-space:nowrap"><button class="btn sm alt" data-det="${l.id}">Detail</button> <button class="btn sm alt" data-kunci="${l.id}" data-v="${l.dikunci ? 0 : 1}">${l.dikunci ? 'Buka' : 'Kunci'}</button></td></tr>
-      <tr class="det hide" id="det${l.id}"><td colspan="8">${l.items.length ? l.items.map(i => `${esc(i.nama)} × ${i.qty} @ ${rp(i.harga)} = <b>${rp(i.subtotal)}</b>`).join('<br>') : 'Tidak ada item'}${l.catatan ? `<br>📝 ${esc(l.catatan)}` : ''}<br><span class="mut">Update terakhir: ${new Date(l.diubah).toLocaleString('id-ID')}</span></td></tr>`).join(''));
+      <tr class="det hide" id="det${l.id}"><td colspan="10"><div class="thumbs" id="foto${l.id}"></div>${l.items.length ? l.items.map(i => `${esc(i.nama)} × ${i.qty} @ ${rp(i.harga)} = <b>${rp(i.subtotal)}</b>`).join('<br>') : 'Tidak ada item'}${l.catatan ? `<br>📝 ${esc(l.catatan)}` : ''}<br><span class="mut">Update terakhir: ${new Date(l.diubah).toLocaleString('id-ID')}</span></td></tr>`).join(''));
 }
 $('#lapTbl').addEventListener('click', async e => {
   const d = e.target.dataset;
-  if (d.det) $('#det' + d.det).classList.toggle('hide');
+  if (d.det) {
+    const row = $('#det' + d.det); row.classList.toggle('hide');
+    const box = $('#foto' + d.det);
+    if (!row.classList.contains('hide') && !box.dataset.ok) {
+      box.dataset.ok = 1; box.innerHTML = '<span class="mut">Memuat foto…</span>';
+      try { const f = await api('/api/laporan/foto?id=' + d.det); box.innerHTML = f.length ? f.map(x => `<a href="${x}" target="_blank"><img src="${x}"></a>`).join('') : '<span class="mut">Tidak ada foto</span>'; }
+      catch (er) { box.innerHTML = ''; toast(er.message); }
+    }
+  }
   if (d.kunci) { try { await api('/api/laporan/kunci', { id: +d.kunci, kunci: d.v === '1' }); muat(); } catch (er) { toast(er.message); } }
 });
 
@@ -299,11 +311,11 @@ $('#bExport').onclick = () => {
   if (!window.XLSX || !DATA) return toast('Tunggu sebentar…');
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.laporan.map(l => ({
-    Tanggal: l.tanggal, Shift: l.shift, Promotor: l.promotor, Item: l.total_qty, Omzet: +l.total_rp, Pembeli: l.pembeli, Catatan: l.catatan || '', Dikunci: l.dikunci ? 'Ya' : 'Tidak' }))), 'Laporan');
+    Tanggal: l.tanggal, Shift: l.shift, Promotor: l.promotor, Item: l.total_qty, Omzet: +l.total_rp, Call: l.pembeli, Photobooth: l.photobooth, Foto: l.n_foto, Catatan: l.catatan || '', Dikunci: l.dikunci ? 'Ya' : 'Tidak' }))), 'Laporan');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.laporan.flatMap(l => l.items.map(i => ({
     Tanggal: l.tanggal, Shift: l.shift, Promotor: l.promotor, Kode: i.kode, Item: i.nama, Qty: i.qty, Harga: i.harga, Subtotal: +i.subtotal })))), 'Detail Item');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.perProduk.map(x => ({ Kode: x.kode, Item: x.nama, Qty: x.qty, Omzet: +x.omzet }))), 'Per Item');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.perPromotor.map(x => ({ Promotor: x.nama, Laporan: x.laporan, Item: x.qty, Pembeli: x.pembeli, Omzet: +x.omzet }))), 'Per Promotor');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.perPromotor.map(x => ({ Promotor: x.nama, Laporan: x.laporan, Item: x.qty, Call: x.pembeli, Photobooth: x.photobooth, Omzet: +x.omzet }))), 'Per Promotor');
   XLSX.writeFile(wb, `Stand_Tunjungan_${DATA.dari}_sd_${DATA.sampai}.xlsx`);
 };
 

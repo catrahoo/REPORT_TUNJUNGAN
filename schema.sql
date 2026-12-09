@@ -90,3 +90,14 @@ INSERT INTO produk (kode,nama,kategori,satuan,harga,urut) VALUES
 ('WSLT16','Wismilak Slim Lychee Tea 16','Wismilak Slim','pak',0,8),
 ('DMM16','Diplomat Mild Matcha 16','Diplomat Mild','pak',0,9)
 ON CONFLICT (kode) DO NOTHING;
+
+-- v2: photobooth tercetak + foto crowd (JPEG terkompres, data URL)
+ALTER TABLE laporan ADD COLUMN IF NOT EXISTS photobooth int NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS laporan_foto (
+  laporan_id int NOT NULL REFERENCES laporan(id) ON DELETE CASCADE,
+  urut       int NOT NULL,
+  data       text NOT NULL,
+  ukuran     int NOT NULL DEFAULT 0,
+  diupload   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (laporan_id, urut)
+);

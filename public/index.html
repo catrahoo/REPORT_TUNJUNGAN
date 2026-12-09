@@ -22,6 +22,23 @@
 .warn{background:#fff6e5;color:var(--warn);padding:8px 10px;border-radius:8px;font-size:13px;margin-top:8px}
 .rw{padding:10px 0;border-bottom:1px solid var(--line)}
 .rw:last-child{border-bottom:0}
+.req{color:var(--pri2)}
+.thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.thumbs div{position:relative;aspect-ratio:1;border-radius:9px;overflow:hidden;background:#eee}
+.thumbs img{width:100%;height:100%;object-fit:cover}
+.thumbs button{position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:15px;line-height:1}
+.upl{display:flex;align-items:center;justify-content:center;gap:8px;border:1.5px dashed var(--line);border-radius:10px;padding:14px;color:var(--mut);font-size:14px;cursor:pointer;background:#fcfbf9}
+.mini{border:2px solid var(--ink)}
+.mini .hd{background:var(--ink);color:#fff;margin:-14px -14px 12px;padding:12px 14px;border-radius:10px 10px 0 0}
+.mini .hd b{display:block;font-size:15px}.mini .hd span{font-size:12px;opacity:.8}
+.mstat{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px}
+.mstat div{background:#f6f3ee;border-radius:9px;padding:9px 10px}
+.mstat span{display:block;font-size:11px;color:var(--mut)}.mstat b{font-size:18px}
+.bar{display:flex;align-items:center;gap:8px;font-size:12px;margin:5px 0}
+.bar .l{width:44%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .t{flex:1;background:#eee;border-radius:5px;height:14px;overflow:hidden}.bar .t i{display:block;height:100%;background:var(--pri)}
+.bar .v{width:28px;text-align:right;font-weight:600}
+.btn.wa{background:#1f9d55;margin-top:10px}
 </style>
 </head>
 <body>
@@ -71,14 +88,23 @@
       <div class="sum"><span><span id="sQty">0</span> item terjual</span><b id="sRp">Rp 0</b></div>
 
       <div class="card">
-        <h2>Pembeli & Catatan</h2>
-        <label>Jumlah pembeli (orang)</label>
-        <input id="fPembeli" type="number" inputmode="numeric" min="0" placeholder="0">
-        <label>Catatan (opsional)</label>
-        <textarea id="fCat" placeholder="mis. stok habis, ramai pengunjung, dll."></textarea>
+        <h2>Call, Photobooth & Catatan</h2>
+        <label>Jumlah Call (pengunjung yang datang ke booth)</label>
+        <input id="fPembeli" type="text" inputmode="numeric" pattern="[0-9]*" value="0">
+        <label>Photobooth tercetak (lembar)</label>
+        <input id="fPhoto" type="text" inputmode="numeric" pattern="[0-9]*" value="0">
+        <label>Catatan <span class="req">(wajib)</span></label>
+        <textarea id="fCat" placeholder="Ceritakan kondisi saat promotor jaga stand WKSK"></textarea>
+        <label>Foto crowd ke arah booth (±5 m, logo terlihat) <span class="req">min. 3 foto</span></label>
+        <label class="upl" for="fFoto">📷 Ambil / pilih foto</label>
+        <input id="fFoto" type="file" accept="image/*" multiple class="hide">
+        <div class="thumbs" id="fThumbs"></div>
+        <div class="mut" id="fFotoInfo" style="margin-top:6px"></div>
         <div class="err" id="fErr"></div>
         <button class="btn" id="fKirim">Kirim Laporan</button>
       </div>
+
+      <div class="card mini hide" id="mini"></div>
     </div>
 
     <div id="tRiwayat" class="hide"><div class="card" id="rList"><span class="mut">Memuat…</span></div></div>
@@ -193,19 +219,23 @@ function hitung() {
   $('#sQty').textContent = num(qty); $('#sRp').textContent = rp(total);
   simpanDraft();
 }
-['#fPembeli', '#fCat'].forEach(s => $(s).addEventListener('input', hitung));
+['#fPembeli', '#fPhoto', '#fCat'].forEach(s => $(s).addEventListener('input', hitung));
+['#fPembeli', '#fPhoto'].forEach(s => { const el = $(s);
+  el.addEventListener('input', () => { el.value = el.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''); });
+  el.addEventListener('focus', () => { if (el.value === '0') el.value = ''; });
+  el.addEventListener('blur', () => { if (el.value === '') el.value = '0'; }); });
 ['#fTgl', '#fShift'].forEach(s => $(s).addEventListener('change', () => cekLaporanAda(true)));
 
 // draft di HP supaya tidak hilang kalau browser tertutup
 function simpanDraft() {
   localStorage.setItem('st_draft', JSON.stringify({ tgl: $('#fTgl').value, shift: $('#fShift').value, QTY,
-    pembeli: $('#fPembeli').value, cat: $('#fCat').value }));
+    pembeli: $('#fPembeli').value, photo: $('#fPhoto').value, cat: $('#fCat').value }));
 }
 function muatDraft() {
   try {
     const d = JSON.parse(localStorage.getItem('st_draft') || 'null'); if (!d) return;
     if (d.tgl !== $('#fTgl').value || d.shift !== $('#fShift').value) return; // draft shift lain diabaikan
-    QTY = d.QTY || {}; $('#fPembeli').value = d.pembeli || ''; $('#fCat').value = d.cat || '';
+    QTY = d.QTY || {}; $('#fPembeli').value = d.pembeli || '0'; $('#fPhoto').value = d.photo || '0'; $('#fCat').value = d.cat || '';
   } catch {}
 }
 
@@ -215,7 +245,8 @@ function cekLaporanAda(reset) {
   const info = $('#fInfo');
   if (!ada) {
     info.innerHTML = 'Belum ada laporan untuk shift ini.'; $('#fKirim').disabled = false; $('#fKirim').textContent = 'Kirim Laporan';
-    if (reset) { QTY = {}; ['#fPembeli', '#fCat'].forEach(s => $(s).value = ''); renderItems(); }
+    $('#mini').classList.add('hide'); ADA = null; infoFoto();
+    if (reset) { QTY = {}; $('#fPembeli').value = $('#fPhoto').value = '0'; $('#fCat').value = ''; FOTO = []; renderFoto(); renderItems(); }
     return;
   }
   info.innerHTML = ada.dikunci
@@ -223,24 +254,102 @@ function cekLaporanAda(reset) {
     : '<span class="badge ok">Terkirim</span> Laporan shift ini sudah ada — kirim lagi untuk memperbarui.';
   $('#fKirim').disabled = ada.dikunci; $('#fKirim').textContent = ada.dikunci ? 'Terkunci' : 'Perbarui Laporan';
   QTY = {}; ada.items.forEach(i => QTY[i.kode] = i.qty);
-  $('#fPembeli').value = ada.pembeli || ''; $('#fCat').value = ada.catatan || '';
-  renderItems();
+  $('#fPembeli').value = ada.pembeli || 0; $('#fPhoto').value = ada.photobooth || 0; $('#fCat').value = ada.catatan || '';
+  ADA = ada; infoFoto(); renderItems(); renderMini(ada);
+}
+
+// ---------- foto crowd: kompres di HP sebelum dikirim ----------
+let FOTO = [], ADA = null, FOTO_TERKIRIM = null;
+async function kompres(file, maxSide = 1280) {
+  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(file); });
+  const k = Math.min(1, maxSide / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src);
+  let q = 0.7, out = c.toDataURL('image/jpeg', q);
+  while (out.length > 330000 && q > 0.35) { q -= 0.1; out = c.toDataURL('image/jpeg', q); } // target ±250 KB
+  return out;
+}
+$('#fFoto').onchange = async e => {
+  const files = [...e.target.files].slice(0, 10 - FOTO.length);
+  $('#fFotoInfo').textContent = 'Memproses foto…';
+  for (const f of files) { try { FOTO.push(await kompres(f)); } catch { toast('Ada foto yang gagal dibaca'); } }
+  e.target.value = ''; renderFoto();
+};
+$('#fThumbs').addEventListener('click', e => { const i = e.target.dataset.del; if (i !== undefined) { FOTO.splice(+i, 1); renderFoto(); } });
+function renderFoto() {
+  $('#fThumbs').innerHTML = FOTO.map((f, i) => `<div><img src="${f}"><button data-del="${i}">×</button></div>`).join('');
+  infoFoto();
+}
+function infoFoto() {
+  const kb = Math.round(FOTO.reduce((a, f) => a + f.length * 0.75, 0) / 1024);
+  $('#fFotoInfo').textContent = FOTO.length
+    ? `${FOTO.length} foto dipilih (±${kb} KB setelah kompres)${FOTO.length < 3 ? ' — tambah ' + (3 - FOTO.length) + ' lagi' : ''}${ADA?.n_foto ? ' · akan mengganti foto lama' : ''}`
+    : (ADA?.n_foto ? `${ADA.n_foto} foto sudah tersimpan. Upload min. 3 foto baru bila ingin mengganti.` : 'Belum ada foto.');
+}
+
+// ---------- mini dashboard 1 shift + kirim WA ----------
+const shiftInfo = k => META.shift.find(s => s.kode === k) || { nama: k, jam_mulai: '', jam_selesai: '' };
+function renderMini(r) {
+  const s = shiftInfo(r.shift_kode), u = JSON.parse(localStorage.getItem('st_user') || '{}');
+  const max = Math.max(1, ...r.items.map(i => i.qty));
+  const items = [...r.items].sort((a, b) => b.qty - a.qty);
+  $('#mini').innerHTML = `
+    <div class="hd"><b>Ringkasan Shift · ${esc(s.nama)}</b><span>${tglID(r.tanggal)} · ${s.jam_mulai}–${s.jam_selesai} · ${esc(u.nama || '')}</span></div>
+    <div class="mstat">
+      <div><span>Item terjual</span><b>${num(r.total_qty)}</b> pack</div>
+      <div><span>Penjualan</span><b style="font-size:15px">${rp(r.total_rp)}</b></div>
+      <div><span>Call (pengunjung)</span><b>${num(r.pembeli)}</b></div>
+      <div><span>Photobooth tercetak</span><b>${num(r.photobooth)}</b></div>
+      <div><span>Konversi (pack / call)</span><b>${r.pembeli ? (r.total_qty / r.pembeli * 100).toFixed(0) + '%' : '-'}</b></div>
+      <div><span>Foto crowd</span><b>${num(r.n_foto)}</b></div>
+    </div>
+    ${items.length ? items.map(i => `<div class="bar"><span class="l">${esc(i.nama)}</span><span class="t"><i style="width:${i.qty / max * 100}%"></i></span><span class="v">${i.qty}</span></div>`).join('') : '<p class="mut">Tidak ada item terjual.</p>'}
+    ${r.catatan ? `<p class="mut" style="margin:10px 0 0">📝 ${esc(r.catatan)}</p>` : ''}
+    <button class="btn wa" id="bWa">Kirim Report via WhatsApp</button>`;
+  $('#mini').classList.remove('hide');
+  $('#bWa').onclick = () => kirimWA(r);
+}
+function teksWA(r) {
+  const s = shiftInfo(r.shift_kode), u = JSON.parse(localStorage.getItem('st_user') || '{}');
+  return [`*REPORT STAND WKSK JL. TUNJUNGAN*`, `📅 ${tglID(r.tanggal)}`, `⏰ ${s.nama} (${s.jam_mulai}–${s.jam_selesai})`, `👤 Promotor: ${u.nama || ''}`, ``,
+    `*Penjualan:*`, ...(r.items.length ? [...r.items].sort((a, b) => b.qty - a.qty).map(i => `• ${i.nama}: ${i.qty} pack`) : ['• (tidak ada)']),
+    `*Total: ${num(r.total_qty)} pack · ${rp(r.total_rp)}*`, ``,
+    `👥 Call (pengunjung booth): ${num(r.pembeli)}`, `📸 Photobooth tercetak: ${num(r.photobooth)}`, `🖼️ Foto crowd: ${num(r.n_foto)}`, ``,
+    `📝 Catatan: ${r.catatan || '-'}`].join('\n');
+}
+async function kirimWA(r) {
+  const text = teksWA(r);
+  try {
+    // HP yang mendukung: bagikan teks + foto langsung ke WhatsApp
+    let fotos = FOTO_TERKIRIM?.id === r.id ? FOTO_TERKIRIM.data : null;
+    if (navigator.canShare && !fotos && r.n_foto) fotos = await api('/api/laporan/foto?id=' + r.id);
+    if (navigator.canShare && fotos?.length) {
+      const files = await Promise.all(fotos.map(async (f, i) => new File([await (await fetch(f)).blob()], `crowd_${r.tanggal}_${r.shift_kode}_${i + 1}.jpg`, { type: 'image/jpeg' })));
+      if (navigator.canShare({ files, text })) { await navigator.share({ files, text }); return; }
+    }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
 }
 
 $('#fKirim').onclick = async () => {
   $('#fErr').textContent = '';
   const { qty, total } = totals();
+  if (!$('#fCat').value.trim()) { $('#fErr').textContent = 'Catatan wajib diisi'; return $('#fCat').focus(); }
+  if (FOTO.length < 3 && !(ADA?.n_foto >= 3 && !FOTO.length)) { $('#fErr').textContent = 'Upload foto crowd minimal 3'; return; }
   if (!qty && !confirm('Tidak ada item terjual. Tetap kirim laporan kosong (0 penjualan)?')) return;
   const b = $('#fKirim'); b.disabled = true; b.textContent = 'Mengirim…';
   try {
     const d = await api('/api/laporan', {
       tanggal: $('#fTgl').value, shift_kode: $('#fShift').value,
       items: Object.entries(QTY).filter(([, q]) => q > 0).map(([kode, qty]) => ({ kode, qty })),
-      pembeli: +$('#fPembeli').value || 0, catatan: $('#fCat').value,
+      pembeli: +$('#fPembeli').value || 0, photobooth: +$('#fPhoto').value || 0, catatan: $('#fCat').value, fotos: FOTO,
     });
     localStorage.removeItem('st_draft');
+    if (FOTO.length) FOTO_TERKIRIM = { id: d.id, data: FOTO };
+    FOTO = []; renderFoto();
     toast(`Laporan terkirim ✓ ${num(d.total_qty)} item · ${rp(d.total_rp)}`);
     await muatRiwayat(); cekLaporanAda();
+    $('#mini').scrollIntoView({ behavior: 'smooth' });
   } catch (e) { $('#fErr').textContent = e.message; b.disabled = false; b.textContent = 'Kirim Laporan'; }
 };
 
@@ -249,7 +358,7 @@ async function muatRiwayat() {
   $('#rList').innerHTML = RIWAYAT.length ? RIWAYAT.map(r => `
     <div class="rw">
       <div style="display:flex;justify-content:space-between"><b>${tglID(r.tanggal)} · ${esc(r.shift)}</b>${r.dikunci ? '<span class="badge lock">Dikunci</span>' : '<span class="badge ok">Terkirim</span>'}</div>
-      <div class="mut">${num(r.total_qty)} item · <b style="color:var(--ink)">${rp(r.total_rp)}</b> · ${num(r.pembeli)} pembeli</div>
+      <div class="mut">${num(r.total_qty)} item · <b style="color:var(--ink)">${rp(r.total_rp)}</b> · ${num(r.pembeli)} call · ${num(r.photobooth)} photobooth · ${num(r.n_foto)} foto</div>
       ${r.items.length ? `<div class="mut" style="margin-top:4px">${r.items.map(i => `${esc(i.nama)} ×${i.qty}`).join(', ')}</div>` : ''}
       ${r.catatan ? `<div class="mut" style="margin-top:4px">📝 ${esc(r.catatan)}</div>` : ''}
     </div>`).join('') : '<span class="mut">Belum ada laporan.</span>';
