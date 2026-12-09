@@ -42,7 +42,9 @@
 .jaga{background:var(--ink);color:#fff;border-radius:10px;padding:12px 14px;margin-bottom:10px}
 .jaga span{display:block;font-size:12px;opacity:.75}.jaga b{font-size:18px}
 .jt th,.jt td{text-align:center;padding:7px 4px;font-size:13px}.jt td:first-child,.jt th:first-child{text-align:left}
-.jt tr.today td{background:#fbf3e6;font-weight:600}.jt td.now{background:var(--pri)!important;color:#fff;border-radius:6px}
+.jt td:not(:first-child){text-transform:uppercase}.jt td:first-child{padding-left:8px}
+.jt tbody tr:nth-child(odd) td{background:#f4efe7}.jt tbody tr:nth-child(even) td{background:#fff}
+.jt tbody tr.today td{background:#f6dcc0;font-weight:600}.jt td.now{background:var(--pri)!important;color:#fff;border-radius:6px}
 .jt td.me{color:var(--pri);font-weight:700}
 </style>
 </head>
