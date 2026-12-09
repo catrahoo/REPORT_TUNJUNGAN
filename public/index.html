@@ -39,6 +39,11 @@
 .bar .t{flex:1;background:#eee;border-radius:5px;height:14px;overflow:hidden}.bar .t i{display:block;height:100%;background:var(--pri)}
 .bar .v{width:28px;text-align:right;font-weight:600}
 .btn.wa{background:#1f9d55;margin-top:10px}
+.jaga{background:var(--ink);color:#fff;border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.jaga span{display:block;font-size:12px;opacity:.75}.jaga b{font-size:18px}
+.jt th,.jt td{text-align:center;padding:7px 4px;font-size:13px}.jt td:first-child,.jt th:first-child{text-align:left}
+.jt tr.today td{background:#fbf3e6;font-weight:600}.jt td.now{background:var(--pri)!important;color:#fff;border-radius:6px}
+.jt td.me{color:var(--pri);font-weight:700}
 </style>
 </head>
 <body>
@@ -55,6 +60,7 @@
     <button class="btn" id="lBtn">Masuk</button>
     <p class="mut" style="text-align:center;margin-top:14px">SPV? <a href="/spv.html">Masuk dashboard</a></p>
   </div>
+  <div class="card" style="max-width:520px;margin:0 auto 12px" id="jadwalLogin"></div>
 </section>
 
 <!-- APP -->
@@ -66,6 +72,7 @@
   <main style="max-width:560px">
     <div class="tabs">
       <button data-t="input" class="on">Input Laporan</button>
+      <button data-t="jadwal">Jadwal Jaga</button>
       <button data-t="riwayat">Riwayat</button>
       <button data-t="akun">Akun</button>
     </div>
@@ -107,6 +114,8 @@
       <div class="card mini hide" id="mini"></div>
     </div>
 
+    <div id="tJadwal" class="hide"><div class="card" id="jadwalApp"></div></div>
+
     <div id="tRiwayat" class="hide"><div class="card" id="rList"><span class="mut">Memuat…</span></div></div>
 
     <div id="tAkun" class="hide">
@@ -136,7 +145,34 @@ async function boot() {
   $('#vLogin').classList.remove('hide');
   $('#lNama').innerHTML += META.promotor.map(p => `<option value="${p.id}">${esc(p.nama)}</option>`).join('');
   const last = localStorage.getItem('st_last_id'); if (last) $('#lNama').value = last;
+  renderJadwal($('#jadwalLogin'));
 }
+// ---------- jadwal jaga ----------
+function renderJadwal(el, meId) {
+  const J = META.jadwal || [];
+  if (!J.length) { el.innerHTML = '<h2>Jadwal Jaga</h2><p class="mut">Belum ada jadwal.</p>'; return; }
+  const now = new Date(Date.now() + 7 * 3600e3), hm = now.toISOString().slice(11, 16), tgl = now.toISOString().slice(0, 10);
+  const hariIso = now.getUTCDay() || 7, mulai = J[0].berlaku_mulai, aktif = tgl >= mulai;
+  const NAMA = ['', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+  const cell = (h, k) => J.find(j => j.hari === h && j.shift_kode === k);
+  const shNow = META.shift.find(s => hm >= s.jam_mulai && hm < s.jam_selesai);
+  const shNext = META.shift.find(s => hm < s.jam_mulai);
+  let info;
+  if (!aktif) info = `<div class="jaga"><span>Jadwal baru</span><b>Berlaku mulai ${tglID(mulai)}</b></div>`;
+  else {
+    const a = shNow && cell(hariIso, shNow.kode), n = shNext && cell(hariIso, shNext.kode);
+    info = `<div class="jaga"><span>${a ? `Sekarang jaga · ${esc(shNow.nama)} ${shNow.jam_mulai}–${shNow.jam_selesai}` : 'Sekarang'}</span><b>${a ? esc(a.nama) : 'Tidak ada shift'}</b>
+      ${n ? `<span style="margin-top:6px">Berikutnya: ${esc(n.nama)} · ${esc(shNext.nama)} ${shNext.jam_mulai}–${shNext.jam_selesai}</span>` : ''}</div>`;
+  }
+  const hariAda = [...new Set(J.map(j => j.hari))].sort();
+  el.innerHTML = `<h2>Jadwal Jaga Rombong</h2>${info}
+    <div class="tw"><table class="jt"><thead><tr><th>Hari</th>${META.shift.map(s => `<th>${s.jam_mulai}–${s.jam_selesai}</th>`).join('')}</tr></thead><tbody>
+    ${hariAda.map(h => `<tr class="${aktif && h === hariIso ? 'today' : ''}"><td>${NAMA[h]}</td>${META.shift.map(s => { const c = cell(h, s.kode);
+      const cls = [aktif && h === hariIso && shNow && s.kode === shNow.kode ? 'now' : '', c && c.promotor_id === meId ? 'me' : ''].join(' ');
+      return `<td class="${cls}">${c ? esc(c.nama) : '-'}</td>`; }).join('')}</tr>`).join('')}
+    </tbody></table></div><p class="mut" style="margin:8px 0 0">Berlaku mulai ${tglID(mulai)}${hariAda.includes(7) ? '' : ' · Minggu libur'}</p>`;
+}
+
 $('#lBtn').onclick = async () => {
   $('#lErr').textContent = '';
   if (!$('#lNama').value) return $('#lErr').textContent = 'Pilih nama dulu';
@@ -155,6 +191,7 @@ async function startApp() {
   $('#vApp').classList.remove('hide');
   const u = JSON.parse(localStorage.getItem('st_user') || '{}');
   $('#hUser').textContent = 'Promotor: ' + (u.nama || '');
+  renderJadwal($('#jadwalApp'), u.id);
   $('#fShift').innerHTML = META.shift.map(s => `<option value="${s.kode}">${esc(s.nama)} (${s.jam_mulai}–${s.jam_selesai})</option>`).join('');
   pilihShiftOtomatis();
   try { PRODUK = await api('/api/produk'); } catch (e) { toast(e.message); }
@@ -453,7 +490,7 @@ async function muatRiwayat() {
 // ---------- tabs & akun ----------
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-  ['input', 'riwayat', 'akun'].forEach(t => $('#t' + t[0].toUpperCase() + t.slice(1)).classList.toggle('hide', t !== b.dataset.t));
+  ['input', 'jadwal', 'riwayat', 'akun'].forEach(t => $('#t' + t[0].toUpperCase() + t.slice(1)).classList.toggle('hide', t !== b.dataset.t));
 });
 $('#pBtn').onclick = async () => {
   $('#pErr').textContent = '';

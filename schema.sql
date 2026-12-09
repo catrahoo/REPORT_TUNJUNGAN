@@ -101,3 +101,12 @@ CREATE TABLE IF NOT EXISTS laporan_foto (
   diupload   timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (laporan_id, urut)
 );
+
+-- v3: jadwal jaga per hari (1=Senin … 7=Minggu); versi aktif = berlaku_mulai terbaru yang sudah lewat
+CREATE TABLE IF NOT EXISTS jadwal (
+  berlaku_mulai date NOT NULL,
+  hari          int  NOT NULL CHECK (hari BETWEEN 1 AND 7),
+  shift_kode    text NOT NULL REFERENCES shift(kode),
+  promotor_id   int  NOT NULL REFERENCES pengguna(id),
+  PRIMARY KEY (berlaku_mulai, hari, shift_kode)
+);

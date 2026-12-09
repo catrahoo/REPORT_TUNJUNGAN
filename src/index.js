@@ -50,11 +50,15 @@ export default {
       // ---------- publik ----------
       // daftar nama promotor aktif + shift (untuk layar login & form)
       if (p === '/api/meta' && M === 'GET') {
-        const [promotor, shift] = await Promise.all([
+        const hari = todayWIB();
+        const [promotor, shift, jadwal] = await Promise.all([
           sql`SELECT id,nama FROM pengguna WHERE role='promotor' AND aktif ORDER BY nama`,
           sql`SELECT kode,nama,jam_mulai,jam_selesai FROM shift WHERE aktif ORDER BY urut`,
+          // jadwal jaga yang berlaku (atau yang akan berlaku bila belum mulai)
+          sql`SELECT j.berlaku_mulai::text, j.hari, j.shift_kode, j.promotor_id, u.nama FROM jadwal j JOIN pengguna u ON u.id=j.promotor_id
+              WHERE j.berlaku_mulai = COALESCE((SELECT max(berlaku_mulai) FROM jadwal WHERE berlaku_mulai <= ${hari}), (SELECT min(berlaku_mulai) FROM jadwal))`,
         ]);
-        return json({ promotor, shift, hari_ini: todayWIB() });
+        return json({ promotor, shift, jadwal, hari_ini: hari });
       }
 
       if (p === '/api/login' && M === 'POST') {
