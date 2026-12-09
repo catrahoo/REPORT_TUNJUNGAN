@@ -71,14 +71,9 @@
       <div class="sum"><span><span id="sQty">0</span> item terjual</span><b id="sRp">Rp 0</b></div>
 
       <div class="card">
-        <h2>Setoran & Catatan</h2>
+        <h2>Pembeli & Catatan</h2>
         <label>Jumlah pembeli (orang)</label>
         <input id="fPembeli" type="number" inputmode="numeric" min="0" placeholder="0">
-        <div class="row">
-          <div><label>Tunai (Rp)</label><input id="fTunai" type="number" inputmode="numeric" min="0" placeholder="0"></div>
-          <div><label>QRIS / Transfer (Rp)</label><input id="fQris" type="number" inputmode="numeric" min="0" placeholder="0"></div>
-        </div>
-        <div id="fWarn" class="warn hide"></div>
         <label>Catatan (opsional)</label>
         <textarea id="fCat" placeholder="mis. stok habis, ramai pengunjung, dll."></textarea>
         <div class="err" id="fErr"></div>
@@ -196,25 +191,21 @@ function totals() {
 function hitung() {
   const { qty, total } = totals();
   $('#sQty').textContent = num(qty); $('#sRp').textContent = rp(total);
-  const setor = (+$('#fTunai').value || 0) + (+$('#fQris').value || 0);
-  const w = $('#fWarn');
-  if (total && setor && setor !== total) { w.classList.remove('hide'); w.textContent = `Setoran ${rp(setor)} ≠ total penjualan ${rp(total)} (selisih ${rp(setor - total)})`; }
-  else w.classList.add('hide');
   simpanDraft();
 }
-['#fTunai', '#fQris', '#fPembeli', '#fCat'].forEach(s => $(s).addEventListener('input', hitung));
+['#fPembeli', '#fCat'].forEach(s => $(s).addEventListener('input', hitung));
 ['#fTgl', '#fShift'].forEach(s => $(s).addEventListener('change', () => cekLaporanAda(true)));
 
 // draft di HP supaya tidak hilang kalau browser tertutup
 function simpanDraft() {
   localStorage.setItem('st_draft', JSON.stringify({ tgl: $('#fTgl').value, shift: $('#fShift').value, QTY,
-    pembeli: $('#fPembeli').value, tunai: $('#fTunai').value, qris: $('#fQris').value, cat: $('#fCat').value }));
+    pembeli: $('#fPembeli').value, cat: $('#fCat').value }));
 }
 function muatDraft() {
   try {
     const d = JSON.parse(localStorage.getItem('st_draft') || 'null'); if (!d) return;
     if (d.tgl !== $('#fTgl').value || d.shift !== $('#fShift').value) return; // draft shift lain diabaikan
-    QTY = d.QTY || {}; $('#fPembeli').value = d.pembeli || ''; $('#fTunai').value = d.tunai || ''; $('#fQris').value = d.qris || ''; $('#fCat').value = d.cat || '';
+    QTY = d.QTY || {}; $('#fPembeli').value = d.pembeli || ''; $('#fCat').value = d.cat || '';
   } catch {}
 }
 
@@ -224,7 +215,7 @@ function cekLaporanAda(reset) {
   const info = $('#fInfo');
   if (!ada) {
     info.innerHTML = 'Belum ada laporan untuk shift ini.'; $('#fKirim').disabled = false; $('#fKirim').textContent = 'Kirim Laporan';
-    if (reset) { QTY = {}; ['#fPembeli', '#fTunai', '#fQris', '#fCat'].forEach(s => $(s).value = ''); renderItems(); }
+    if (reset) { QTY = {}; ['#fPembeli', '#fCat'].forEach(s => $(s).value = ''); renderItems(); }
     return;
   }
   info.innerHTML = ada.dikunci
@@ -232,7 +223,7 @@ function cekLaporanAda(reset) {
     : '<span class="badge ok">Terkirim</span> Laporan shift ini sudah ada — kirim lagi untuk memperbarui.';
   $('#fKirim').disabled = ada.dikunci; $('#fKirim').textContent = ada.dikunci ? 'Terkunci' : 'Perbarui Laporan';
   QTY = {}; ada.items.forEach(i => QTY[i.kode] = i.qty);
-  $('#fPembeli').value = ada.pembeli || ''; $('#fTunai').value = ada.tunai || ''; $('#fQris').value = ada.qris || ''; $('#fCat').value = ada.catatan || '';
+  $('#fPembeli').value = ada.pembeli || ''; $('#fCat').value = ada.catatan || '';
   renderItems();
 }
 
@@ -245,7 +236,7 @@ $('#fKirim').onclick = async () => {
     const d = await api('/api/laporan', {
       tanggal: $('#fTgl').value, shift_kode: $('#fShift').value,
       items: Object.entries(QTY).filter(([, q]) => q > 0).map(([kode, qty]) => ({ kode, qty })),
-      pembeli: +$('#fPembeli').value || 0, tunai: +$('#fTunai').value || 0, qris: +$('#fQris').value || 0, catatan: $('#fCat').value,
+      pembeli: +$('#fPembeli').value || 0, catatan: $('#fCat').value,
     });
     localStorage.removeItem('st_draft');
     toast(`Laporan terkirim ✓ ${num(d.total_qty)} item · ${rp(d.total_rp)}`);
@@ -258,7 +249,7 @@ async function muatRiwayat() {
   $('#rList').innerHTML = RIWAYAT.length ? RIWAYAT.map(r => `
     <div class="rw">
       <div style="display:flex;justify-content:space-between"><b>${tglID(r.tanggal)} · ${esc(r.shift)}</b>${r.dikunci ? '<span class="badge lock">Dikunci</span>' : '<span class="badge ok">Terkirim</span>'}</div>
-      <div class="mut">${num(r.total_qty)} item · <b style="color:var(--ink)">${rp(r.total_rp)}</b> · ${num(r.pembeli)} pembeli · Tunai ${rp(r.tunai)} · QRIS ${rp(r.qris)}</div>
+      <div class="mut">${num(r.total_qty)} item · <b style="color:var(--ink)">${rp(r.total_rp)}</b> · ${num(r.pembeli)} pembeli</div>
       ${r.items.length ? `<div class="mut" style="margin-top:4px">${r.items.map(i => `${esc(i.nama)} ×${i.qty}`).join(', ')}</div>` : ''}
       ${r.catatan ? `<div class="mut" style="margin-top:4px">📝 ${esc(r.catatan)}</div>` : ''}
     </div>`).join('') : '<span class="mut">Belum ada laporan.</span>';

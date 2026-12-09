@@ -226,7 +226,6 @@ function renderDash() {
     ['Top Promotor', topProm ? esc(topProm.nama) : '-', topProm ? `${num(topProm.qty)} pack (${topProm.laporan} shift)` : ''],
     ['Top SKU', topSku ? esc(topSku.kode) : '-', topSku ? `${num(topSku.qty)} pack (${(topSku.qty / (totQ || 1) * 100).toFixed(1)}%)` : ''],
     ['Omzet', rp(r.omzet), `${num(r.pembeli)} pembeli`],
-    ['Setoran', rp(+r.tunai + +r.qris), `Tunai ${rp(r.tunai)} · QRIS ${rp(r.qris)}`],
   ].map(([k, v, s]) => `<div><span>${k}</span><b>${v}</b><small>${s}</small></div>`).join('');
 
   $('#dProm').innerHTML = tbl([['Promotor'], ['Laporan', 'n'], ['Item', 'n'], ['Pembeli', 'n'], ['Omzet', 'n']],
@@ -282,13 +281,13 @@ function renderDash() {
 }
 
 function renderLap() {
-  $('#lapTbl').innerHTML = tbl([['Tanggal'], ['Shift'], ['Promotor'], ['Item', 'n'], ['Omzet', 'n'], ['Pembeli', 'n'], ['Tunai', 'n'], ['QRIS', 'n'], ['Status'], ['']],
+  $('#lapTbl').innerHTML = tbl([['Tanggal'], ['Shift'], ['Promotor'], ['Item', 'n'], ['Omzet', 'n'], ['Pembeli', 'n'], ['Status'], ['']],
     DATA.laporan.map(l => `<tr>
       <td>${tglID(l.tanggal)}</td><td>${esc(l.shift)}</td><td>${esc(l.promotor)}</td>
-      <td class="n">${num(l.total_qty)}</td><td class="n">${rp(l.total_rp)}</td><td class="n">${num(l.pembeli)}</td><td class="n">${rp(l.tunai)}</td><td class="n">${rp(l.qris)}</td>
+      <td class="n">${num(l.total_qty)}</td><td class="n">${rp(l.total_rp)}</td><td class="n">${num(l.pembeli)}</td>
       <td>${l.dikunci ? '<span class="badge lock">Dikunci</span>' : '<span class="badge ok">Terbuka</span>'}</td>
       <td style="white-space:nowrap"><button class="btn sm alt" data-det="${l.id}">Detail</button> <button class="btn sm alt" data-kunci="${l.id}" data-v="${l.dikunci ? 0 : 1}">${l.dikunci ? 'Buka' : 'Kunci'}</button></td></tr>
-      <tr class="det hide" id="det${l.id}"><td colspan="10">${l.items.length ? l.items.map(i => `${esc(i.nama)} × ${i.qty} @ ${rp(i.harga)} = <b>${rp(i.subtotal)}</b>`).join('<br>') : 'Tidak ada item'}${l.catatan ? `<br>📝 ${esc(l.catatan)}` : ''}<br><span class="mut">Update terakhir: ${new Date(l.diubah).toLocaleString('id-ID')}</span></td></tr>`).join(''));
+      <tr class="det hide" id="det${l.id}"><td colspan="8">${l.items.length ? l.items.map(i => `${esc(i.nama)} × ${i.qty} @ ${rp(i.harga)} = <b>${rp(i.subtotal)}</b>`).join('<br>') : 'Tidak ada item'}${l.catatan ? `<br>📝 ${esc(l.catatan)}` : ''}<br><span class="mut">Update terakhir: ${new Date(l.diubah).toLocaleString('id-ID')}</span></td></tr>`).join(''));
 }
 $('#lapTbl').addEventListener('click', async e => {
   const d = e.target.dataset;
@@ -300,7 +299,7 @@ $('#bExport').onclick = () => {
   if (!window.XLSX || !DATA) return toast('Tunggu sebentar…');
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.laporan.map(l => ({
-    Tanggal: l.tanggal, Shift: l.shift, Promotor: l.promotor, Item: l.total_qty, Omzet: +l.total_rp, Pembeli: l.pembeli, Tunai: +l.tunai, QRIS: +l.qris, Catatan: l.catatan || '', Dikunci: l.dikunci ? 'Ya' : 'Tidak' }))), 'Laporan');
+    Tanggal: l.tanggal, Shift: l.shift, Promotor: l.promotor, Item: l.total_qty, Omzet: +l.total_rp, Pembeli: l.pembeli, Catatan: l.catatan || '', Dikunci: l.dikunci ? 'Ya' : 'Tidak' }))), 'Laporan');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.laporan.flatMap(l => l.items.map(i => ({
     Tanggal: l.tanggal, Shift: l.shift, Promotor: l.promotor, Kode: i.kode, Item: i.nama, Qty: i.qty, Harga: i.harga, Subtotal: +i.subtotal })))), 'Detail Item');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.perProduk.map(x => ({ Kode: x.kode, Item: x.nama, Qty: x.qty, Omzet: +x.omzet }))), 'Per Item');
