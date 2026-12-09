@@ -220,7 +220,6 @@ function renderDash() {
   const totQ = P.reduce((a, x) => a + x.qty, 0);
   const topProm = DATA.perPromotor.filter(x => x.qty)[0];
   const topSku = P[0];
-  const selisih = (+r.tunai + +r.qris) - +r.omzet;
   $('#dKpi').innerHTML = [
     ['Total Selling', num(r.qty), 'pack'],
     ['Rata-rata / Shift', (r.laporan ? r.qty / r.laporan : 0).toLocaleString('id-ID', { maximumFractionDigits: 1 }), 'pack per shift'],
@@ -228,7 +227,6 @@ function renderDash() {
     ['Top SKU', topSku ? esc(topSku.kode) : '-', topSku ? `${num(topSku.qty)} pack (${(topSku.qty / (totQ || 1) * 100).toFixed(1)}%)` : ''],
     ['Omzet', rp(r.omzet), `${num(r.pembeli)} pembeli`],
     ['Setoran', rp(+r.tunai + +r.qris), `Tunai ${rp(r.tunai)} · QRIS ${rp(r.qris)}`],
-    ['Selisih Setoran', `<span style="color:${selisih ? 'var(--pri2)' : 'var(--ok)'}">${rp(selisih)}</span>`, 'setoran − omzet'],
   ].map(([k, v, s]) => `<div><span>${k}</span><b>${v}</b><small>${s}</small></div>`).join('');
 
   $('#dProm').innerHTML = tbl([['Promotor'], ['Laporan', 'n'], ['Item', 'n'], ['Pembeli', 'n'], ['Omzet', 'n']],
