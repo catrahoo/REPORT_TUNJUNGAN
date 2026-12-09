@@ -20,7 +20,11 @@
 .alert{background:#fff6e5;border:1px solid #f0d9a8;color:var(--warn);padding:10px 12px;border-radius:10px;font-size:13px;margin-bottom:12px}
 tr.det td{background:#faf8f4;font-size:12px}
 .edit td input,.edit td select{padding:6px;font-size:13px}
-.chartbox{height:240px}
+.chartbox{height:260px;position:relative}
+.hero{background:linear-gradient(90deg,#7a1414,#c0261f);color:#fff;border-radius:var(--r);padding:16px 18px;margin-bottom:12px}
+.hero b{display:block;font-size:19px}.hero span{font-size:12px;opacity:.85}
+h2.st{border-left:4px solid var(--pri2);padding-left:8px}
+.kpi small{display:block;font-size:11px;color:var(--mut);margin-top:2px}
 </style>
 </head>
 <body>
@@ -60,13 +64,16 @@ tr.det td{background:#faf8f4;font-size:12px}
     <!-- DASHBOARD -->
     <div id="tDash">
       <div id="dBelum"></div>
+      <div class="hero"><b>Report Stand Tunjungan</b><span id="dPeriode"></span></div>
       <div class="kpi" id="dKpi"></div>
-      <div class="card"><h2>Tren Penjualan Harian</h2><div class="chartbox"><canvas id="cHarian"></canvas></div></div>
+      <div class="card"><h2 class="st" id="h1">1. Total Penjualan Keseluruhan</h2><div class="chartbox"><canvas id="c1"></canvas></div></div>
+      <div class="card"><h2 class="st">2. Jam Ramai — Total vs Rata-rata per Jam Shift</h2><div class="chartbox"><canvas id="c2"></canvas></div></div>
       <div class="grid2">
-        <div class="card"><h2>Per Promotor</h2><div class="tw" id="dProm"></div></div>
-        <div class="card"><h2>Per Shift</h2><div class="tw" id="dShift"></div></div>
+        <div class="card"><h2 class="st">3a. Share SKU (%)</h2><div class="chartbox"><canvas id="c3a"></canvas></div></div>
+        <div class="card"><h2 class="st">3b. Selling per Hari</h2><div class="chartbox"><canvas id="c3b"></canvas></div></div>
       </div>
-      <div class="card"><h2>Penjualan per Item</h2><div class="tw" id="dProd"></div></div>
+      <div class="card"><h2 class="st">4. Penjualan per Promotor / Shift (komposisi SKU)</h2><div class="chartbox" style="height:300px"><canvas id="c4"></canvas></div>
+        <h2 style="margin-top:16px">Rekap per Promotor</h2><div class="tw" id="dProm"></div></div>
     </div>
 
     <!-- LAPORAN -->
@@ -133,7 +140,7 @@ tr.det td{background:#faf8f4;font-size:12px}
 <script>
 const KEY = 'st_spv_token';
 const api = makeApi(KEY, () => location.reload());
-let DATA = null, chart = null, TAB = 'dash';
+let DATA = null, TAB = 'dash';
 
 // ---------- login ----------
 $('#lBtn').onclick = async () => {
@@ -174,42 +181,106 @@ function tbl(head, rows) {
   return `<table><thead><tr>${head.map(h => `<th class="${h[1] || ''}">${h[0]}</th>`).join('')}</tr></thead><tbody>${rows || `<tr><td colspan="${head.length}" class="mut">Belum ada data</td></tr>`}</tbody></table>`;
 }
 
+// warna SKU konsisten di semua grafik
+const PAL = ['#b91c1c', '#1d4ed8', '#0891b2', '#7c3aed', '#f59e0b', '#10b981', '#db2777', '#65a30d', '#ea580c', '#475569', '#0d9488', '#a16207'];
+const skuColor = k => PAL[Math.max(0, (DATA.perProduk.findIndex(x => x.kode === k))) % PAL.length];
+const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const tglPendek = t => new Date(t + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+const hariOf = t => HARI[new Date(t + 'T00:00:00').getDay()];
+let charts = {};
+// plugin kecil: tulis angka di atas batang
+const valueLabels = {
+  id: 'valueLabels',
+  afterDatasetsDraw(c, _, o) {
+    if (!o || !o.on) return;
+    const ctx = c.ctx; ctx.save(); ctx.font = '600 11px system-ui'; ctx.fillStyle = '#1d1b18'; ctx.textAlign = 'center';
+    if (o.stackTotal) {
+      const m = c.getDatasetMeta(c.data.datasets.length - 1);
+      c.data.labels.forEach((_, i) => {
+        const tot = c.data.datasets.reduce((a, d) => a + (+d.data[i] || 0), 0);
+        let top = Infinity; c.data.datasets.forEach((d, di) => { const el = c.getDatasetMeta(di).data[i]; if (el && +d.data[i]) top = Math.min(top, el.y); });
+        if (top === Infinity) top = c.scales.y.getPixelForValue(0);
+        ctx.fillText(num(tot), m.data[i].x, top - 5);
+      });
+    } else {
+      c.getDatasetMeta(0).data.forEach((el, i) => ctx.fillText(num(c.data.datasets[0].data[i]), el.x, el.y - 5));
+    }
+    ctx.restore();
+  },
+};
+function mk(id, cfg) { charts[id] && charts[id].destroy(); charts[id] = new Chart($('#' + id), cfg); }
+
 function renderDash() {
-  const r = DATA.ringkas;
+  const r = DATA.ringkas, P = DATA.perProduk;
   $('#dBelum').innerHTML = DATA.belum_lapor_hari_ini.length
     ? `<div class="alert">⚠️ Hari ini belum ada laporan untuk: <b>${DATA.belum_lapor_hari_ini.map(s => `${esc(s.nama)} (${s.jam_mulai}–${s.jam_selesai})`).join(', ')}</b></div>` : '';
+  const dariH = hariOf(DATA.dari), sampaiH = hariOf(DATA.sampai);
+  $('#dPeriode').textContent = `Periode: ${DATA.dari === DATA.sampai ? `${dariH}, ${tglPendek(DATA.dari)}` : `${dariH} – ${sampaiH} (${tglPendek(DATA.dari)} – ${tglPendek(DATA.sampai)})`} • ${r.laporan} shift • Satuan: pack`;
+
+  const totQ = P.reduce((a, x) => a + x.qty, 0);
+  const topProm = DATA.perPromotor.filter(x => x.qty)[0];
+  const topSku = P[0];
   const selisih = (+r.tunai + +r.qris) - +r.omzet;
   $('#dKpi').innerHTML = [
-    ['Omzet', rp(r.omzet)], ['Item Terjual', num(r.qty)], ['Pembeli', num(r.pembeli)],
-    ['Rata-rata / Pembeli', rp(r.pembeli ? Math.round(r.omzet / r.pembeli) : 0)],
-    ['Tunai', rp(r.tunai)], ['QRIS / Transfer', rp(r.qris)],
-    ['Selisih Setoran', `<span style="color:${selisih ? 'var(--pri2)' : 'var(--ok)'}">${rp(selisih)}</span>`], ['Jumlah Laporan', num(r.laporan)],
-  ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
+    ['Total Selling', num(r.qty), 'pack'],
+    ['Rata-rata / Shift', (r.laporan ? r.qty / r.laporan : 0).toLocaleString('id-ID', { maximumFractionDigits: 1 }), 'pack per shift'],
+    ['Top Promotor', topProm ? esc(topProm.nama) : '-', topProm ? `${num(topProm.qty)} pack (${topProm.laporan} shift)` : ''],
+    ['Top SKU', topSku ? esc(topSku.kode) : '-', topSku ? `${num(topSku.qty)} pack (${(topSku.qty / (totQ || 1) * 100).toFixed(1)}%)` : ''],
+    ['Omzet', rp(r.omzet), `${num(r.pembeli)} pembeli`],
+    ['Setoran', rp(+r.tunai + +r.qris), `Tunai ${rp(r.tunai)} · QRIS ${rp(r.qris)}`],
+    ['Selisih Setoran', `<span style="color:${selisih ? 'var(--pri2)' : 'var(--ok)'}">${rp(selisih)}</span>`, 'setoran − omzet'],
+  ].map(([k, v, s]) => `<div><span>${k}</span><b>${v}</b><small>${s}</small></div>`).join('');
 
   $('#dProm').innerHTML = tbl([['Promotor'], ['Laporan', 'n'], ['Item', 'n'], ['Pembeli', 'n'], ['Omzet', 'n']],
-    DATA.perPromotor.map(x => `<tr><td>${esc(x.nama)}</td><td class="n">${x.laporan}</td><td class="n">${num(x.qty)}</td><td class="n">${num(x.pembeli)}</td><td class="n">${rp(x.omzet)}</td></tr>`).join(''));
-  $('#dShift').innerHTML = tbl([['Shift'], ['Laporan', 'n'], ['Item', 'n'], ['Omzet', 'n']],
-    DATA.perShift.map(x => `<tr><td>${esc(x.nama)}</td><td class="n">${x.laporan}</td><td class="n">${num(x.qty)}</td><td class="n">${rp(x.omzet)}</td></tr>`).join(''));
-  const totQ = DATA.perProduk.reduce((a, x) => a + x.qty, 0) || 1;
-  $('#dProd').innerHTML = tbl([['Kode'], ['Item'], ['Qty', 'n'], ['Porsi', 'n'], ['Omzet', 'n']],
-    DATA.perProduk.map(x => `<tr><td>${esc(x.kode)}</td><td>${esc(x.nama)}</td><td class="n">${num(x.qty)}</td><td class="n">${(x.qty / totQ * 100).toFixed(1)}%</td><td class="n">${rp(x.omzet)}</td></tr>`).join(''));
+    DATA.perPromotor.filter(x => x.laporan).map(x => `<tr><td>${esc(x.nama)}</td><td class="n">${x.laporan}</td><td class="n">${num(x.qty)}</td><td class="n">${num(x.pembeli)}</td><td class="n">${rp(x.omzet)}</td></tr>`).join(''));
 
-  if (window.Chart) {
-    chart && chart.destroy();
-    chart = new Chart($('#cHarian'), {
-      data: {
-        labels: DATA.harian.map(h => new Date(h.tanggal + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })),
-        datasets: [
-          { type: 'bar', label: 'Omzet (Rp)', data: DATA.harian.map(h => +h.omzet), backgroundColor: '#8a1c1c', yAxisID: 'y' },
-          { type: 'line', label: 'Item', data: DATA.harian.map(h => h.qty), borderColor: '#b26b00', backgroundColor: '#b26b00', yAxisID: 'y1', tension: .3 },
-        ],
-      },
-      options: {
-        maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
-        scales: { y: { beginAtZero: true, ticks: { callback: v => (v / 1000).toLocaleString('id-ID') + 'rb' } }, y1: { beginAtZero: true, position: 'right', grid: { display: false } } },
-      },
-    });
-  }
+  if (!window.Chart) return;
+  Chart.defaults.font.family = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  const noLegend = { legend: { display: false } };
+  const yPack = { beginAtZero: true, grace: '12%', title: { display: true, text: 'Pack' } };
+
+  // 1. Total penjualan per SKU
+  $('#h1').textContent = `1. Total Penjualan Keseluruhan — ${num(totQ)} pack`;
+  mk('c1', { type: 'bar', plugins: [valueLabels],
+    data: { labels: P.map(x => x.kode), datasets: [{ label: 'Pack', data: P.map(x => x.qty), backgroundColor: P.map(x => skuColor(x.kode)), borderRadius: 4 }] },
+    options: { maintainAspectRatio: false, plugins: { ...noLegend, valueLabels: { on: true }, tooltip: { callbacks: { title: i => P[i[0].dataIndex].nama } } }, scales: { y: yPack } } });
+
+  // 2. Jam ramai: total per jam shift vs rata-rata per shift
+  const S = DATA.perShift;
+  mk('c2', { plugins: [valueLabels],
+    data: { labels: S.map(s => `${s.jam_mulai}–${s.jam_selesai}`), datasets: [
+      { type: 'bar', label: 'Total pack', data: S.map(s => s.qty), backgroundColor: '#1d4ed8', borderRadius: 4, order: 2 },
+      { type: 'line', label: 'Rata-rata / shift', data: S.map(s => s.laporan ? +(s.qty / s.laporan).toFixed(1) : 0), borderColor: '#b91c1c', backgroundColor: '#b91c1c', tension: .35, order: 1 },
+    ] },
+    options: { maintainAspectRatio: false, plugins: { valueLabels: { on: true }, legend: { position: 'bottom' },
+      tooltip: { callbacks: { afterBody: i => `${S[i[0].dataIndex].laporan} shift` } } }, scales: { y: yPack } } });
+
+  // 3a. Share SKU (%)
+  mk('c3a', { type: 'doughnut',
+    data: { labels: P.map(x => `${x.kode} — ${num(x.qty)} (${(x.qty / (totQ || 1) * 100).toFixed(1)}%)`), datasets: [{ data: P.map(x => x.qty), backgroundColor: P.map(x => skuColor(x.kode)), borderWidth: 2 }] },
+    plugins: [{ id: 'pct', afterDatasetsDraw(c) {
+      const ctx = c.ctx; ctx.save(); ctx.font = '600 11px system-ui'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      c.getDatasetMeta(0).data.forEach((el, i) => { const v = P[i].qty / (totQ || 1) * 100; if (v >= 4) { const p = el.tooltipPosition(); ctx.fillText(v.toFixed(1) + '%', p.x, p.y); } });
+      ctx.restore(); } }],
+    options: { maintainAspectRatio: false, cutout: '50%', plugins: { legend: { position: 'right', labels: { boxWidth: 12, font: { size: 11 } } } } } });
+
+  // 3b. Selling per hari
+  const H = DATA.harian;
+  const shades = H.map((h, i) => { const max = Math.max(...H.map(x => x.qty), 1); return h.qty === max ? '#b91c1c' : `rgba(220,38,38,${0.35 + 0.5 * h.qty / max})`; });
+  mk('c3b', { type: 'bar', plugins: [valueLabels],
+    data: { labels: H.map(h => H.length <= 7 ? hariOf(h.tanggal) : `${hariOf(h.tanggal).slice(0, 3)} ${+h.tanggal.slice(8)}`), datasets: [{ label: 'Pack', data: H.map(h => h.qty), backgroundColor: shades, borderRadius: 4 }] },
+    options: { maintainAspectRatio: false, plugins: { ...noLegend, valueLabels: { on: H.length <= 31 }, tooltip: { callbacks: { title: i => tglID(H[i[0].dataIndex].tanggal), afterBody: i => rp(H[i[0].dataIndex].omzet) } } }, scales: { y: yPack } } });
+
+  // 4. Per promotor / shift, ditumpuk per SKU (urut tanggal lalu shift)
+  const L = [...DATA.laporan].reverse();
+  const shiftOrder = Object.fromEntries(S.map((s, i) => [s.nama, i]));
+  L.sort((a, b) => a.tanggal.localeCompare(b.tanggal) || (shiftOrder[a.shift] ?? 0) - (shiftOrder[b.shift] ?? 0));
+  mk('c4', { type: 'bar', plugins: [valueLabels],
+    data: { labels: L.map(l => [l.promotor, `${hariOf(l.tanggal)} ${l.shift.replace(/^shift\s*/i, '').toLowerCase()}`]),
+      datasets: P.map(x => ({ label: x.kode, data: L.map(l => (l.items.find(i => i.kode === x.kode) || {}).qty || 0), backgroundColor: skuColor(x.kode) })) },
+    options: { maintainAspectRatio: false, plugins: { valueLabels: { on: true, stackTotal: true }, legend: { position: 'bottom', labels: { boxWidth: 12 } },
+      tooltip: { callbacks: { title: i => { const l = L[i[0].dataIndex]; return `${l.promotor} · ${tglID(l.tanggal)} · ${l.shift}`; }, footer: i => { const l = L[i[0].dataIndex]; return `Total ${num(l.total_qty)} pack · ${rp(l.total_rp)}`; } } } },
+      scales: { x: { stacked: true, ticks: { autoSkip: false, maxRotation: 0, font: { size: 10 } } }, y: { ...yPack, stacked: true } } } });
 }
 
 function renderLap() {

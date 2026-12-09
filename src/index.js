@@ -151,9 +151,9 @@ export default {
           sql`SELECT i.kode_produk kode, max(i.nama_produk) nama, sum(i.qty)::int qty, sum(i.subtotal)::bigint omzet
               FROM laporan_item i JOIN laporan l ON l.id=i.laporan_id WHERE l.tanggal BETWEEN ${dari} AND ${sampai}
               GROUP BY i.kode_produk ORDER BY qty DESC`,
-          sql`SELECT s.kode, s.nama, count(l.id)::int laporan, COALESCE(sum(l.total_rp),0)::bigint omzet, COALESCE(sum(l.total_qty),0)::int qty
+          sql`SELECT s.kode, s.nama, s.jam_mulai, s.jam_selesai, count(l.id)::int laporan, COALESCE(sum(l.total_rp),0)::bigint omzet, COALESCE(sum(l.total_qty),0)::int qty
               FROM shift s LEFT JOIN laporan l ON l.shift_kode=s.kode AND l.tanggal BETWEEN ${dari} AND ${sampai}
-              GROUP BY s.kode,s.nama,s.urut ORDER BY s.urut`,
+              GROUP BY s.kode,s.nama,s.jam_mulai,s.jam_selesai,s.urut ORDER BY s.urut`,
           sql`SELECT l.id,l.tanggal::text,s.nama shift,u.nama promotor,l.total_qty,l.total_rp,l.pembeli,l.tunai,l.qris,l.catatan,l.dikunci,l.diubah,
                 COALESCE((SELECT json_agg(json_build_object('kode',kode_produk,'nama',nama_produk,'qty',qty,'harga',harga,'subtotal',subtotal) ORDER BY nama_produk) FROM laporan_item WHERE laporan_id=l.id),'[]') items
               FROM laporan l JOIN shift s ON s.kode=l.shift_kode JOIN pengguna u ON u.id=l.promotor_id
