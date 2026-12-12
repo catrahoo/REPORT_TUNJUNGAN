@@ -40,11 +40,17 @@
 .bar .v{width:28px;text-align:right;font-weight:600}
 .btn.wa{background:#1f9d55;margin-top:10px}
 .jaga{background:var(--ink);color:#fff;border-radius:10px;padding:12px 14px;margin-bottom:10px}
-.jaga span{display:block;font-size:12px;opacity:.75}.jaga b{font-size:18px}
+.jaga span{display:block;font-size:12px;opacity:.75}.jaga > b{display:block;font-size:18px}
 .jt th,.jt td{text-align:center;padding:7px 4px;font-size:13px}.jt td:first-child,.jt th:first-child{text-align:left}
 .jt td:not(:first-child){text-transform:uppercase}.jt td:first-child{padding-left:8px}
 .jt tbody tr:nth-child(odd) td{background:#f4efe7}.jt tbody tr:nth-child(even) td{background:#fff}
-.jt tbody tr.today td{background:#f6dcc0;font-weight:600}.jt td.now{background:var(--pri)!important;color:#fff;border-radius:6px}
+.jt tbody tr.today td{background:#f6dcc0;font-weight:600}
+.jt td.now{background:#fff!important;color:var(--pri);font-weight:800;outline:3px solid var(--pri);outline-offset:-3px;border-radius:6px;animation:kedip 1.6s ease-in-out infinite}
+@keyframes kedip{50%{outline-color:rgba(138,28,28,.25)}}
+.jaga .wk{display:inline-block!important;opacity:1!important;background:#fff;color:var(--ink);font-weight:700;font-size:12px;padding:2px 9px;border-radius:999px;margin-top:6px}
+.intip{margin-top:12px;border-top:1px dashed var(--line);padding-top:10px}
+.intip summary{cursor:pointer;font-weight:600;color:var(--pri);font-size:14px;list-style:none}.intip summary::before{content:'▸ '}.intip[open] summary::before{content:'▾ '}
+.intip .jt{margin-top:8px}
 .jt td.me{color:var(--pri);font-weight:700}
 </style>
 </head>
@@ -116,7 +122,7 @@
       <div class="card mini hide" id="mini"></div>
     </div>
 
-    <div id="tJadwal" class="hide"><div class="card" id="jadwalApp"></div><div class="card" id="jadwalDepan"></div></div>
+    <div id="tJadwal" class="hide"><div class="card" id="jadwalApp"></div></div>
 
     <div id="tRiwayat" class="hide"><div class="card" id="rList"><span class="mut">Memuat…</span></div></div>
 
@@ -147,33 +153,58 @@ async function boot() {
   $('#vLogin').classList.remove('hide');
   $('#lNama').innerHTML += META.promotor.map(p => `<option value="${p.id}">${esc(p.nama)}</option>`).join('');
   const last = localStorage.getItem('st_last_id'); if (last) $('#lNama').value = last;
-  renderJadwal($('#jadwalLogin'), null, META.jadwal?.length ? META.jadwal : META.jadwal_depan, true);
+  { const [a, b] = pasangJadwal(); renderJadwal($('#jadwalLogin'), null, a, 'Jadwal Jaga Rombong', b); }
 }
 // ---------- jadwal jaga ----------
-function renderJadwal(el, meId, J = META.jadwal || [], judul = 'Jadwal Jaga Rombong') {
-  J = J || []; if (judul === true) judul = 'Jadwal Jaga Rombong';
-  if (!J.length) { el.innerHTML = `<h2>${judul}</h2><p class="mut">Belum ada jadwal.</p>`; return; }
-  const now = new Date(Date.now() + 7 * 3600e3), hm = now.toISOString().slice(11, 16), tgl = now.toISOString().slice(0, 10);
-  const hariIso = now.getUTCDay() || 7, mulai = J[0].berlaku_mulai, aktif = tgl >= mulai;
-  const NAMA = ['', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
-  const cell = (h, k) => J.find(j => j.hari === h && j.shift_kode === k);
-  const shNow = META.shift.find(s => hm >= s.jam_mulai && hm < s.jam_selesai);
-  const shNext = META.shift.find(s => hm < s.jam_mulai);
-  let info;
-  if (!aktif) info = `<div class="jaga"><span>Jadwal baru</span><b>Berlaku mulai ${tglID(mulai)}</b></div>`;
-  else {
-    const a = shNow && cell(hariIso, shNow.kode), n = shNext && cell(hariIso, shNext.kode);
-    info = `<div class="jaga"><span>${a ? `Sekarang jaga · ${esc(shNow.nama)} ${shNow.jam_mulai}–${shNow.jam_selesai}` : 'Sekarang'}</span><b>${a ? esc(a.nama) : 'Tidak ada shift'}</b>
-      ${n ? `<span style="margin-top:6px">Berikutnya: ${esc(n.nama)} · ${esc(shNext.nama)} ${shNext.jam_mulai}–${shNext.jam_selesai}</span>` : ''}</div>`;
-  }
-  const hariAda = [...new Set(J.map(j => j.hari))].sort();
-  el.innerHTML = `<h2>${judul}</h2>${info}
-    <div class="tw"><table class="jt"><thead><tr><th>Hari</th>${META.shift.map(s => `<th>${s.jam_mulai}–${s.jam_selesai}</th>`).join('')}</tr></thead><tbody>
-    ${hariAda.map(h => `<tr class="${aktif && h === hariIso ? 'today' : ''}"><td>${NAMA[h]}</td>${META.shift.map(s => { const c = cell(h, s.kode);
-      const cls = [aktif && h === hariIso && shNow && s.kode === shNow.kode ? 'now' : '', c && c.promotor_id === meId ? 'me' : ''].join(' ');
-      return `<td class="${cls}">${c ? esc(c.nama) : '-'}</td>`; }).join('')}</tr>`).join('')}
-    </tbody></table></div><p class="mut" style="margin:8px 0 0">Berlaku mulai ${tglID(mulai)}${hariAda.includes(7) ? '' : ' · Minggu libur'}</p>`;
+// week perusahaan: week 1 dimulai Senin pertama di bulan Januari
+function weekKe(t) {
+  const d = new Date(t + 'T00:00:00Z');
+  const senin1 = y => { const j = new Date(Date.UTC(y, 0, 1)); j.setUTCDate(1 + (8 - (j.getUTCDay() || 7)) % 7); return j; };
+  let s = senin1(d.getUTCFullYear()); if (d < s) s = senin1(d.getUTCFullYear() - 1);
+  return Math.floor((d - s) / 6048e5) + 1;
 }
+const NAMA_HARI = ['', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+const tglPanjang = t => new Date(t + 'T00:00:00').toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+function tabelJadwal(J, meId, now) {
+  const mulai = J[0].berlaku_mulai, aktif = now.tgl >= mulai && now.tgl < tambahHari(mulai, 7);
+  const cell = (h, k) => J.find(j => j.hari === h && j.shift_kode === k);
+  const hariAda = [...new Set(J.map(j => j.hari))].sort();
+  return `<div class="tw"><table class="jt"><thead><tr><th>Hari</th>${META.shift.map(s => `<th>${s.jam_mulai}–${s.jam_selesai}</th>`).join('')}</tr></thead><tbody>
+    ${hariAda.map(h => `<tr class="${aktif && h === now.hari ? 'today' : ''}"><td>${NAMA_HARI[h]}</td>${META.shift.map(s => { const c = cell(h, s.kode);
+      const cls = [aktif && h === now.hari && now.sh && s.kode === now.sh.kode ? 'now' : '', c && c.promotor_id === meId ? 'me' : ''].join(' ');
+      return `<td class="${cls}">${c ? esc(c.nama) : '-'}</td>`; }).join('')}</tr>`).join('')}
+    </tbody></table></div>`;
+}
+const tambahHari = (t, n) => { const d = new Date(t + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const VIEWS = new Map();
+function renderJadwal(el, meId, J, judul = 'Jadwal Jaga Rombong', intip) {
+  if (!el) return;
+  VIEWS.set(el, [meId, J, judul, intip]);
+  J = J || [];
+  const w = new Date(Date.now() + 7 * 3600e3);
+  const now = { tgl: w.toISOString().slice(0, 10), hm: w.toISOString().slice(11, 16), hari: w.getUTCDay() || 7 };
+  now.sh = META.shift.find(s => now.hm >= s.jam_mulai && now.hm < s.jam_selesai);
+  const shNext = META.shift.find(s => now.hm < s.jam_mulai);
+  // kotak hitam: tanggal hari ini + week + siapa yang jaga
+  let ket = '';
+  if (J.length) {
+    const mulai = J[0].berlaku_mulai, aktif = now.tgl >= mulai;
+    const cell = k => J.find(j => j.hari === now.hari && j.shift_kode === k);
+    if (!aktif) ket = `Jadwal Week ${weekKe(mulai)} berlaku mulai ${tglID(mulai)}`;
+    else { const a = now.sh && cell(now.sh.kode), n = shNext && cell(shNext.kode);
+      ket = a ? `Sekarang jaga: <b>${esc(a.nama.toUpperCase())}</b> · ${esc(now.sh.nama)} ${now.sh.jam_mulai}–${now.sh.jam_selesai}` : 'Saat ini di luar jam shift';
+      if (n) ket += `<br>Berikutnya: ${esc(n.nama.toUpperCase())} · ${esc(shNext.nama)} ${shNext.jam_mulai}–${shNext.jam_selesai}`; }
+  }
+  const wasOpen = el.querySelector('details')?.open;
+  el.innerHTML = `<h2>${judul}${J.length ? ` · Week ${weekKe(J[0].berlaku_mulai)}` : ''}</h2>
+    <div class="jaga"><b>${tglPanjang(now.tgl)}</b><span class="wk">Week ${weekKe(now.tgl)}</span>${ket ? `<span style="margin-top:6px">${ket}</span>` : ''}</div>
+    ${J.length ? tabelJadwal(J, meId, now) + `<p class="mut" style="margin:8px 0 0">Week ${weekKe(J[0].berlaku_mulai)} · ${tglID(J[0].berlaku_mulai)} – ${tglID(tambahHari(J[0].berlaku_mulai, 5))} · Minggu libur</p>` : '<p class="mut">Belum ada jadwal.</p>'}
+    ${intip?.length ? `<details class="intip" ${wasOpen ? 'open' : ''}><summary>Intip jadwal Week ${weekKe(intip[0].berlaku_mulai)} (${tglID(intip[0].berlaku_mulai)})</summary>${tabelJadwal(intip, meId, now)}</details>` : ''}`;
+}
+// pointer jadwal pindah otomatis mengikuti jam WIB
+setInterval(() => VIEWS.forEach((a, el) => renderJadwal(el, ...a)), 30000);
+// pasangan tampilan: minggu berjalan + intip minggu berikutnya
+const pasangJadwal = () => META.jadwal?.length ? [META.jadwal, META.jadwal_depan] : [META.jadwal_depan, META.jadwal_lusa];
 
 $('#lBtn').onclick = async () => {
   $('#lErr').textContent = '';
@@ -193,8 +224,7 @@ async function startApp() {
   $('#vApp').classList.remove('hide');
   const u = JSON.parse(localStorage.getItem('st_user') || '{}');
   $('#hUser').textContent = 'Promotor: ' + (u.nama || '');
-  renderJadwal($('#jadwalApp'), u.id, META.jadwal, 'Jadwal Minggu Ini');
-  renderJadwal($('#jadwalDepan'), u.id, META.jadwal_depan, 'Jadwal Minggu Depan');
+  { const [a, b] = pasangJadwal(); renderJadwal($('#jadwalApp'), u.id, a, 'Jadwal Jaga', b); }
   $('#fShift').innerHTML = META.shift.map(s => `<option value="${s.kode}">${esc(s.nama)} (${s.jam_mulai}–${s.jam_selesai})</option>`).join('');
   pilihShiftOtomatis();
   try { PRODUK = await api('/api/produk'); } catch (e) { toast(e.message); }

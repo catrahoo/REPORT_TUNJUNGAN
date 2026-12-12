@@ -112,16 +112,16 @@ export default {
       // ---------- publik ----------
       // daftar nama promotor aktif + shift (untuk layar login & form)
       if (p === '/api/meta' && M === 'GET') {
-        const hari = todayWIB(), depan = senin(hari, 1);
-        // jadwal minggu depan dibuat otomatis (acak) bila belum ada
-        if (!(await sql`SELECT 1 FROM jadwal WHERE berlaku_mulai=${depan} LIMIT 1`).length) await buatJadwal(sql, depan);
+        const hari = todayWIB(), depan = senin(hari, 1), lusa = senin(hari, 2);
+        // jadwal 2 minggu ke depan dibuat otomatis (acak) bila belum ada
+        for (const t of [depan, lusa]) if (!(await sql`SELECT 1 FROM jadwal WHERE berlaku_mulai=${t} LIMIT 1`).length) await buatJadwal(sql, t);
         const [promotor, shift, ini] = await Promise.all([
           sql`SELECT id,nama FROM pengguna WHERE role='promotor' AND aktif ORDER BY nama`,
           sql`SELECT kode,nama,jam_mulai,jam_selesai FROM shift WHERE aktif ORDER BY urut`,
           sql`SELECT max(berlaku_mulai)::text t FROM jadwal WHERE berlaku_mulai <= ${hari}`,
         ]);
-        const [jadwal, jadwal_depan] = await Promise.all([ini[0].t ? ambilJadwal(sql, ini[0].t) : [], ambilJadwal(sql, depan)]);
-        return json({ promotor, shift, jadwal, jadwal_depan, hari_ini: hari });
+        const [jadwal, jadwal_depan, jadwal_lusa] = await Promise.all([ini[0].t ? ambilJadwal(sql, ini[0].t) : [], ambilJadwal(sql, depan), ambilJadwal(sql, lusa)]);
+        return json({ promotor, shift, jadwal, jadwal_depan, jadwal_lusa, hari_ini: hari });
       }
 
       if (p === '/api/login' && M === 'POST') {

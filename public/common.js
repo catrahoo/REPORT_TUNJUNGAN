@@ -24,3 +24,14 @@ function makeApi(storeKey, onLogout) {
     return d;
   };
 }
+
+// minggu perusahaan: week 1 = minggu (Senin) pertama di tahun itu; 1 cycle = 4 week, 13 cycle = 52 week
+function weekInfo(tgl) {
+  const d = new Date(tgl + 'T00:00:00Z'), sen = new Date(d); sen.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  const firstMon = y => { const j = new Date(Date.UTC(y, 0, 1)); j.setUTCDate(1 + ((8 - j.getUTCDay()) % 7)); return j; };
+  let y = sen.getUTCFullYear(); if (sen < firstMon(y)) y--;
+  const week = Math.floor((sen - firstMon(y)) / 6048e5) + 1;
+  const sab = new Date(sen); sab.setUTCDate(sen.getUTCDate() + 5);
+  const f = (x, o) => x.toLocaleDateString('id-ID', { timeZone: 'UTC', ...o });
+  return { week, cycle: Math.ceil(week / 4), rentang: `${f(sen, { day: 'numeric' })}–${f(sab, { day: 'numeric', month: 'short', year: 'numeric' })}` };
+}
