@@ -74,7 +74,7 @@ h2.st{border-left:4px solid var(--pri2);padding-left:8px}
         <div class="card"><h2 class="st">3a. Share SKU (%)</h2><div class="chartbox"><canvas id="c3a"></canvas></div></div>
         <div class="card"><h2 class="st">3b. Selling per Hari</h2><div class="chartbox"><canvas id="c3b"></canvas></div></div>
       </div>
-      <div class="card"><h2 class="st">4. Penjualan per Promotor / Shift (komposisi SKU)</h2><div class="chartbox" style="height:300px"><canvas id="c4"></canvas></div>
+      <div class="card"><h2 class="st">4. Penjualan per Promotor / Shift (komposisi SKU)</h2><p class="mut" style="margin:-4px 0 6px;font-size:12px">P = Pagi · S = Siang · M = Malam · arahkan kursor/tap batang untuk nama lengkap</p><div class="chartbox" style="height:300px"><canvas id="c4"></canvas></div>
         <h2 style="margin-top:16px">Rekap per Promotor</h2><div class="tw" id="dProm"></div></div>
     </div>
 
@@ -277,7 +277,7 @@ function renderDash() {
   const shiftOrder = Object.fromEntries(S.map((s, i) => [s.nama, i]));
   L.sort((a, b) => a.tanggal.localeCompare(b.tanggal) || (shiftOrder[a.shift] ?? 0) - (shiftOrder[b.shift] ?? 0));
   mk('c4', { type: 'bar', plugins: [valueLabels],
-    data: { labels: L.map(l => [l.promotor, `${hariOf(l.tanggal)} ${l.shift.replace(/^shift\s*/i, '').toLowerCase()}`]),
+    data: { labels: L.map(l => [l.promotor.split(/\s+/)[0].toUpperCase().slice(0, 6), `${hariOf(l.tanggal).slice(0, 3)} ${l.shift.replace(/^shift\s*/i, '').charAt(0).toUpperCase()}`]),
       datasets: P.map(x => ({ label: x.kode, data: L.map(l => (l.items.find(i => i.kode === x.kode) || {}).qty || 0), backgroundColor: skuColor(x.kode) })) },
     options: { maintainAspectRatio: false, plugins: { valueLabels: { on: true, stackTotal: true }, legend: { position: 'bottom', labels: { boxWidth: 12 } },
       tooltip: { callbacks: { title: i => { const l = L[i[0].dataIndex]; return `${l.promotor} · ${tglID(l.tanggal)} · ${l.shift}`; }, footer: i => { const l = L[i[0].dataIndex]; return `Total ${num(l.total_qty)} pack · ${rp(l.total_rp)}`; } } } },
