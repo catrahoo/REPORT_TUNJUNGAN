@@ -116,7 +116,7 @@
       <div class="card mini hide" id="mini"></div>
     </div>
 
-    <div id="tJadwal" class="hide"><div class="card" id="jadwalApp"></div></div>
+    <div id="tJadwal" class="hide"><div class="card" id="jadwalApp"></div><div class="card" id="jadwalDepan"></div></div>
 
     <div id="tRiwayat" class="hide"><div class="card" id="rList"><span class="mut">Memuat…</span></div></div>
 
@@ -147,12 +147,12 @@ async function boot() {
   $('#vLogin').classList.remove('hide');
   $('#lNama').innerHTML += META.promotor.map(p => `<option value="${p.id}">${esc(p.nama)}</option>`).join('');
   const last = localStorage.getItem('st_last_id'); if (last) $('#lNama').value = last;
-  renderJadwal($('#jadwalLogin'));
+  renderJadwal($('#jadwalLogin'), null, META.jadwal?.length ? META.jadwal : META.jadwal_depan, true);
 }
 // ---------- jadwal jaga ----------
-function renderJadwal(el, meId) {
-  const J = META.jadwal || [];
-  if (!J.length) { el.innerHTML = '<h2>Jadwal Jaga</h2><p class="mut">Belum ada jadwal.</p>'; return; }
+function renderJadwal(el, meId, J = META.jadwal || [], judul = 'Jadwal Jaga Rombong') {
+  J = J || []; if (judul === true) judul = 'Jadwal Jaga Rombong';
+  if (!J.length) { el.innerHTML = `<h2>${judul}</h2><p class="mut">Belum ada jadwal.</p>`; return; }
   const now = new Date(Date.now() + 7 * 3600e3), hm = now.toISOString().slice(11, 16), tgl = now.toISOString().slice(0, 10);
   const hariIso = now.getUTCDay() || 7, mulai = J[0].berlaku_mulai, aktif = tgl >= mulai;
   const NAMA = ['', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
@@ -167,7 +167,7 @@ function renderJadwal(el, meId) {
       ${n ? `<span style="margin-top:6px">Berikutnya: ${esc(n.nama)} · ${esc(shNext.nama)} ${shNext.jam_mulai}–${shNext.jam_selesai}</span>` : ''}</div>`;
   }
   const hariAda = [...new Set(J.map(j => j.hari))].sort();
-  el.innerHTML = `<h2>Jadwal Jaga Rombong</h2>${info}
+  el.innerHTML = `<h2>${judul}</h2>${info}
     <div class="tw"><table class="jt"><thead><tr><th>Hari</th>${META.shift.map(s => `<th>${s.jam_mulai}–${s.jam_selesai}</th>`).join('')}</tr></thead><tbody>
     ${hariAda.map(h => `<tr class="${aktif && h === hariIso ? 'today' : ''}"><td>${NAMA[h]}</td>${META.shift.map(s => { const c = cell(h, s.kode);
       const cls = [aktif && h === hariIso && shNow && s.kode === shNow.kode ? 'now' : '', c && c.promotor_id === meId ? 'me' : ''].join(' ');
@@ -193,7 +193,8 @@ async function startApp() {
   $('#vApp').classList.remove('hide');
   const u = JSON.parse(localStorage.getItem('st_user') || '{}');
   $('#hUser').textContent = 'Promotor: ' + (u.nama || '');
-  renderJadwal($('#jadwalApp'), u.id);
+  renderJadwal($('#jadwalApp'), u.id, META.jadwal, 'Jadwal Minggu Ini');
+  renderJadwal($('#jadwalDepan'), u.id, META.jadwal_depan, 'Jadwal Minggu Depan');
   $('#fShift').innerHTML = META.shift.map(s => `<option value="${s.kode}">${esc(s.nama)} (${s.jam_mulai}–${s.jam_selesai})</option>`).join('');
   pilihShiftOtomatis();
   try { PRODUK = await api('/api/produk'); } catch (e) { toast(e.message); }

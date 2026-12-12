@@ -110,3 +110,7 @@ CREATE TABLE IF NOT EXISTS jadwal (
   promotor_id   int  NOT NULL REFERENCES pengguna(id),
   PRIMARY KEY (berlaku_mulai, hari, shift_kode)
 );
+
+-- v4: aturan jadwal per promotor (rotasi | tetap3 | malam | tidak); jadwal minggu depan dibuat otomatis & diacak
+ALTER TABLE pengguna ADD COLUMN IF NOT EXISTS jadwal_mode text NOT NULL DEFAULT 'rotasi'
+  CHECK (jadwal_mode IN ('rotasi','tetap3','malam','tidak'));

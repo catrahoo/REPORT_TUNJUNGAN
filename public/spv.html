@@ -50,6 +50,7 @@ h2.st{border-left:4px solid var(--pri2);padding-left:8px}
       <button data-t="lap">Laporan</button>
       <button data-t="produk">Produk & Harga</button>
       <button data-t="promotor">Promotor</button>
+      <button data-t="jadwal">Jadwal Jaga</button>
       <button data-t="shift">Shift</button>
       <button data-t="akun">Akun</button>
     </div>
@@ -115,6 +116,16 @@ h2.st{border-left:4px solid var(--pri2);padding-left:8px}
         <div class="err" id="npErr"></div>
         <button class="btn sm" id="npBtn">Tambah</button>
       </div>
+    </div>
+
+    <!-- JADWAL -->
+    <div id="tJadwal" class="hide">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">Jadwal Minggu Depan</h2><button class="btn sm" id="bAcak">🔀 Acak ulang</button></div>
+        <p class="mut">Dibuat otomatis &amp; diacak tiap minggu sesuai aturan di menu Promotor (kolom Jadwal). Bisa diubah manual per sel — langsung tersimpan.</p>
+        <div class="tw" id="jdDepan"></div>
+      </div>
+      <div class="card"><h2>Jadwal Minggu Ini</h2><div class="tw" id="jdIni"></div></div>
     </div>
 
     <!-- SHIFT -->
@@ -358,15 +369,17 @@ $('#bulkBtn').onclick = async () => {
 // ---------- promotor ----------
 async function muatPromotor() {
   const rows = await api('/api/admin/promotor');
-  $('#promTbl').innerHTML = tbl([['Nama'], ['No HP'], ['Reset PIN'], ['Aktif'], ['']],
+  const MODE = { rotasi: 'Rotasi (dibagi rata)', tetap3: '3 shift tetap', malam: 'Hanya malam', tidak: 'Tidak dijadwalkan' };
+  $('#promTbl').innerHTML = tbl([['Nama'], ['No HP'], ['Jadwal'], ['Reset PIN'], ['Aktif'], ['']],
     rows.map(p => `<tr class="edit" data-id="${p.id}"><td><input name="nama" value="${esc(p.nama)}"></td><td><input name="hp" value="${esc(p.hp || '')}"></td>
+      <td><select name="jadwal_mode">${Object.entries(MODE).map(([k, t]) => `<option value="${k}" ${p.jadwal_mode === k ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
       <td><input name="pin" placeholder="kosongkan" inputmode="numeric" maxlength="8" style="width:110px"></td>
       <td><input name="aktif" type="checkbox" ${p.aktif ? 'checked' : ''} style="width:auto"></td><td><button class="btn sm" data-save>Simpan</button></td></tr>`).join(''));
 }
 $('#promTbl').addEventListener('click', async e => {
   if (!('save' in e.target.dataset)) return;
   const tr = e.target.closest('tr'), v = n => tr.querySelector(`[name=${n}]`);
-  try { await api('/api/admin/promotor', { id: +tr.dataset.id, nama: v('nama').value, hp: v('hp').value, pin: v('pin').value, aktif: v('aktif').checked }); toast('Tersimpan'); muatPromotor(); }
+  try { await api('/api/admin/promotor', { id: +tr.dataset.id, nama: v('nama').value, hp: v('hp').value, pin: v('pin').value, aktif: v('aktif').checked, jadwal_mode: v('jadwal_mode').value }); toast('Tersimpan'); muatPromotor(); }
   catch (er) { toast(er.message); }
 });
 $('#npBtn').onclick = async () => {
@@ -400,13 +413,41 @@ $('#pBtn').onclick = async () => {
 };
 
 // ---------- tabs ----------
-const TABS = { dash: 'tDash', lap: 'tLap', produk: 'tProduk', promotor: 'tPromotor', shift: 'tShift', akun: 'tAkun' };
+// ---------- jadwal jaga ----------
+let JD = null, PROM = [];
+async function muatJadwal() {
+  [JD, PROM] = await Promise.all([api('/api/admin/jadwal'), api('/api/admin/promotor')]);
+  const SH = DATA?.perShift?.length ? DATA.perShift : (await api('/api/admin/shift')).filter(x => x.aktif);
+  const NAMA = ['', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+  const opsi = sel => `<option value="">— kosong —</option>` + PROM.filter(p => p.aktif && p.jadwal_mode !== 'tidak' || p.id === sel)
+    .map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.nama.toUpperCase())}</option>`).join('');
+  const tabel = (rows, mulai) => {
+    const hitung = {}; rows.forEach(r => hitung[r.nama] = (hitung[r.nama] || 0) + 1);
+    return `<p class="mut" style="margin:0 0 6px">Mulai ${tglID(mulai)} · Minggu libur</p>` + tbl([['Hari'], ...SH.map(s => [`${s.jam_mulai}–${s.jam_selesai}`])],
+      [1, 2, 3, 4, 5, 6].map(h => `<tr class="edit"><td><b>${NAMA[h]}</b></td>${SH.map(s => { const c = rows.find(r => r.hari === h && r.shift_kode === s.kode);
+        return `<td><select data-tgl="${mulai}" data-h="${h}" data-k="${s.kode}">${opsi(c?.promotor_id)}</select></td>`; }).join('')}</tr>`).join(''))
+      + `<p class="mut" style="margin-top:8px">Jumlah shift: ${Object.entries(hitung).sort((a, b) => b[1] - a[1]).map(([n, c]) => `${esc(n.toUpperCase())} ${c}`).join(' · ') || '-'}</p>`;
+  };
+  $('#jdDepan').innerHTML = tabel(JD.jadwal_depan, JD.depan);
+  $('#jdIni').innerHTML = tabel(JD.jadwal_ini, JD.ini);
+}
+$('#tJadwal').addEventListener('change', async e => {
+  const d = e.target.dataset; if (!d.tgl) return;
+  try { await api('/api/admin/jadwal', { berlaku_mulai: d.tgl, hari: +d.h, shift_kode: d.k, promotor_id: +e.target.value || null }); toast('Jadwal tersimpan'); muatJadwal(); }
+  catch (er) { toast(er.message); }
+});
+$('#bAcak').onclick = async () => {
+  if (!confirm('Acak ulang jadwal minggu depan? Perubahan manual minggu depan akan diganti.')) return;
+  try { await api('/api/admin/jadwal/acak', {}); toast('Jadwal minggu depan diacak ulang'); muatJadwal(); } catch (er) { toast(er.message); }
+};
+
+const TABS = { dash: 'tDash', lap: 'tLap', produk: 'tProduk', promotor: 'tPromotor', jadwal: 'tJadwal', shift: 'tShift', akun: 'tAkun' };
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   TAB = b.dataset.t;
   document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
   Object.entries(TABS).forEach(([k, id]) => $('#' + id).classList.toggle('hide', k !== TAB));
   $('#flt').classList.toggle('hide', !['dash', 'lap'].includes(TAB));
-  ({ produk: muatProduk, promotor: muatPromotor, shift: muatShift }[TAB] || (() => {}))()?.catch?.(e => toast(e.message));
+  ({ produk: muatProduk, promotor: muatPromotor, jadwal: muatJadwal, shift: muatShift }[TAB] || (() => {}))()?.catch?.(e => toast(e.message));
 });
 
 if (localStorage.getItem(KEY)) startApp(); else $('#vLogin').classList.remove('hide');

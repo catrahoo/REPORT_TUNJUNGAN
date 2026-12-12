@@ -37,6 +37,68 @@ const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
 // tanggal hari ini WIB
 const todayWIB = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 
+// ---------- jadwal jaga otomatis (acak tiap minggu, Senin–Sabtu) ----------
+// jadwal_mode promotor: tetap3 = selalu 3 shift/minggu · malam = hanya shift malam · rotasi = dibagi rata · tidak = tidak dijadwalkan
+const senin = (tgl, plusMinggu = 0) => { const d = new Date(tgl + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7) + 7 * plusMinggu); return d.toISOString().slice(0, 10); };
+const acak = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function susunJadwal(orang, shifts, hari = [1, 2, 3, 4, 5, 6]) {
+  const K = shifts.map(s => s.kode), MALAM = K[K.length - 1], PAGI = K[0];
+  const tetap = orang.filter(o => o.jadwal_mode === 'tetap3'), lain = orang.filter(o => ['rotasi', 'malam'].includes(o.jadwal_mode));
+  const total = hari.length * K.length, sisa = total - 3 * tetap.length;
+  if (sisa < 0 || (sisa > 0 && !lain.length)) return null;
+  const semua = [...tetap, ...lain];
+  let terbaik = null;
+  for (let coba = 0; coba < 300 && !(terbaik && terbaik.pen === 0); coba++) {
+    // target shift per orang: tetap3 = 3, sisanya dibagi rata (kelebihan diundi)
+    const target = {}; tetap.forEach(o => target[o.id] = 3);
+    const base = Math.floor(sisa / lain.length); let lebih = sisa - base * lain.length;
+    lain.forEach(o => target[o.id] = base);
+    for (const o of acak([...lain])) { if (!lebih) break; target[o.id]++; lebih--; }
+    if (lain.filter(o => o.jadwal_mode === 'malam').reduce((a, o) => a + target[o.id], 0) > hari.length) continue;
+    // isi greedy per hari: malam dulu, lalu acak; pilih yang sisa targetnya paling banyak
+    const sisaT = { ...target }, punya = {}; semua.forEach(o => punya[o.id] = []);
+    let gagal = false;
+    for (const h of hari) {
+      for (const k of [MALAM, ...acak(K.filter(x => x !== MALAM))]) {
+        const ok = semua.filter(o => sisaT[o.id] > 0 && (o.jadwal_mode !== 'malam' || k === MALAM)
+          && !punya[o.id].some(x => x.h === h || (x.k === MALAM && k === PAGI && x.h === h - 1)));
+        if (!ok.length) { gagal = true; break; }
+        // prioritas: malam-only di slot malam, lalu sisa target terbanyak, hindari hari kemarin & shift yang sama
+        const skor = o => (o.jadwal_mode === 'malam' && k === MALAM ? 100 : 0) + sisaT[o.id] * 10
+          - (punya[o.id].some(x => x.h === h - 1) ? 6 : 0) - (o.jadwal_mode !== 'malam' && punya[o.id].some(x => x.k === k) ? 4 : 0) + Math.random() * 5;
+        const o = ok.sort((a, b) => skor(b) - skor(a))[0];
+        punya[o.id].push({ h, k }); sisaT[o.id]--;
+      }
+      if (gagal) break;
+    }
+    if (gagal) continue;
+    let pen = 0;
+    for (const o of semua) {
+      const m = punya[o.id].sort((a, b) => a.h - b.h);
+      for (let j = 1; j < m.length; j++) if (m[j].h - m[j - 1].h === 1) pen += 2;
+      if (o.jadwal_mode !== 'malam') pen += m.length - new Set(m.map(x => x.k)).size;
+      if (o.jadwal_mode === 'tetap3' && new Set(m.map(x => x.k)).size < 3) pen += 3;
+    }
+    if (!terbaik || pen < terbaik.pen) terbaik = { pen, punya };
+  }
+  return terbaik && semua.flatMap(o => terbaik.punya[o.id].map(x => ({ hari: x.h, shift_kode: x.k, promotor_id: o.id })));
+}
+async function buatJadwal(sql, mulai, ganti = false) {
+  const [orang, shifts] = await Promise.all([
+    sql`SELECT id,nama,jadwal_mode FROM pengguna WHERE role='promotor' AND aktif AND jadwal_mode <> 'tidak'`,
+    sql`SELECT kode FROM shift WHERE aktif ORDER BY urut`,
+  ]);
+  const rows = susunJadwal(orang, shifts);
+  if (!rows) return false;
+  if (ganti) await sql`DELETE FROM jadwal WHERE berlaku_mulai=${mulai}`;
+  await sql`INSERT INTO jadwal (berlaku_mulai,hari,shift_kode,promotor_id)
+    SELECT ${mulai}::date, (x->>'hari')::int, x->>'shift_kode', (x->>'promotor_id')::int FROM jsonb_array_elements(${JSON.stringify(rows)}::jsonb) x
+    ON CONFLICT DO NOTHING`;
+  return true;
+}
+const ambilJadwal = (sql, tgl) => sql`SELECT j.berlaku_mulai::text, j.hari, j.shift_kode, j.promotor_id, u.nama FROM jadwal j JOIN pengguna u ON u.id=j.promotor_id
+  WHERE j.berlaku_mulai = ${tgl} ORDER BY j.hari`;
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -50,15 +112,16 @@ export default {
       // ---------- publik ----------
       // daftar nama promotor aktif + shift (untuk layar login & form)
       if (p === '/api/meta' && M === 'GET') {
-        const hari = todayWIB();
-        const [promotor, shift, jadwal] = await Promise.all([
+        const hari = todayWIB(), depan = senin(hari, 1);
+        // jadwal minggu depan dibuat otomatis (acak) bila belum ada
+        if (!(await sql`SELECT 1 FROM jadwal WHERE berlaku_mulai=${depan} LIMIT 1`).length) await buatJadwal(sql, depan);
+        const [promotor, shift, ini] = await Promise.all([
           sql`SELECT id,nama FROM pengguna WHERE role='promotor' AND aktif ORDER BY nama`,
           sql`SELECT kode,nama,jam_mulai,jam_selesai FROM shift WHERE aktif ORDER BY urut`,
-          // jadwal jaga yang berlaku (atau yang akan berlaku bila belum mulai)
-          sql`SELECT j.berlaku_mulai::text, j.hari, j.shift_kode, j.promotor_id, u.nama FROM jadwal j JOIN pengguna u ON u.id=j.promotor_id
-              WHERE j.berlaku_mulai = COALESCE((SELECT max(berlaku_mulai) FROM jadwal WHERE berlaku_mulai <= ${hari}), (SELECT min(berlaku_mulai) FROM jadwal))`,
+          sql`SELECT max(berlaku_mulai)::text t FROM jadwal WHERE berlaku_mulai <= ${hari}`,
         ]);
-        return json({ promotor, shift, jadwal, hari_ini: hari });
+        const [jadwal, jadwal_depan] = await Promise.all([ini[0].t ? ambilJadwal(sql, ini[0].t) : [], ambilJadwal(sql, depan)]);
+        return json({ promotor, shift, jadwal, jadwal_depan, hari_ini: hari });
       }
 
       if (p === '/api/login' && M === 'POST') {
@@ -216,7 +279,7 @@ export default {
 
       // --- master promotor ---
       if (p === '/api/admin/promotor' && M === 'GET')
-        return json(await sql`SELECT id,nama,hp,aktif FROM pengguna WHERE role='promotor' ORDER BY aktif DESC, nama`);
+        return json(await sql`SELECT id,nama,hp,aktif,jadwal_mode FROM pengguna WHERE role='promotor' ORDER BY aktif DESC, nama`);
       if (p === '/api/admin/promotor' && M === 'POST') {
         const b = await req.json();
         const nama = str(b.nama, 60), pin = str(b.pin, 20);
@@ -224,6 +287,7 @@ export default {
         if (pin && !/^\d{4,8}$/.test(pin)) return err('PIN harus 4–8 angka');
         if (b.id) {
           await sql`UPDATE pengguna SET nama=${nama}, hp=${str(b.hp, 20) || null}, aktif=${b.aktif !== false} WHERE id=${int(b.id)} AND role='promotor'`;
+          if (['rotasi', 'tetap3', 'malam', 'tidak'].includes(b.jadwal_mode)) await sql`UPDATE pengguna SET jadwal_mode=${b.jadwal_mode} WHERE id=${int(b.id)} AND role='promotor'`;
           if (pin) await sql`UPDATE pengguna SET pin_hash=${await hashPin(pin)} WHERE id=${int(b.id)} AND role='promotor'`;
         } else {
           if (!pin) return err('PIN wajib untuk promotor baru');
@@ -231,6 +295,25 @@ export default {
           if (ada.length) return err('Nama promotor sudah ada');
           await sql`INSERT INTO pengguna (nama,role,pin_hash,hp) VALUES (${nama},'promotor',${await hashPin(pin)},${str(b.hp, 20) || null})`;
         }
+        return json({ ok: true });
+      }
+
+      // --- jadwal jaga ---
+      if (p === '/api/admin/jadwal' && M === 'GET') {
+        const hari = todayWIB(), ini = senin(hari), depan = senin(hari, 1);
+        const [a, b2] = await Promise.all([ambilJadwal(sql, ini), ambilJadwal(sql, depan)]);
+        return json({ ini, depan, jadwal_ini: a, jadwal_depan: b2 });
+      }
+      if (p === '/api/admin/jadwal/acak' && M === 'POST') {   // acak ulang jadwal minggu depan
+        const ok = await buatJadwal(sql, senin(todayWIB(), 1), true);
+        return ok ? json({ ok: true }) : err('Jadwal tidak bisa disusun — cek pengaturan Jadwal di menu Promotor');
+      }
+      if (p === '/api/admin/jadwal' && M === 'POST') {        // ganti 1 sel jadwal
+        const b = await req.json();
+        if (!isDate(b.berlaku_mulai) || !str(b.shift_kode)) return err('Data tidak lengkap');
+        if (b.promotor_id) await sql`INSERT INTO jadwal (berlaku_mulai,hari,shift_kode,promotor_id) VALUES (${b.berlaku_mulai},${int(b.hari, 1, 7)},${str(b.shift_kode, 20)},${int(b.promotor_id)})
+          ON CONFLICT (berlaku_mulai,hari,shift_kode) DO UPDATE SET promotor_id=EXCLUDED.promotor_id`;
+        else await sql`DELETE FROM jadwal WHERE berlaku_mulai=${b.berlaku_mulai} AND hari=${int(b.hari, 1, 7)} AND shift_kode=${str(b.shift_kode, 20)}`;
         return json({ ok: true });
       }
 
