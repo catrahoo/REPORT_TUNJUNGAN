@@ -464,27 +464,47 @@ async function buatGambar(r, fotos) {
   y += ch;
   ctx.fillStyle = '#9a948a'; ctx.font = `18px ${F}`; ctx.textAlign = 'center';
   ctx.fillText(`Dikirim dari aplikasi Stand Tunjungan · ${new Date().toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`, W / 2, y + 44);
-  return await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
+  const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
+  return blob && blob.size ? blob : await (await fetch(c.toDataURL('image/jpeg', 0.8))).blob();
 }
 async function kirimWA(r) {
-  const text = teksWA(r), btn = $('#bWa'), label = btn.textContent;
-  btn.disabled = true; btn.textContent = 'Membuat gambar report…';
+  const text = teksWA(r), btn = $('#bWa');
+  // langkah 2: gambar sudah siap → bagikan (tap baru = izin share browser masih segar)
+  if (btn.dataset.siap === String(r.id) && WA_FILE) {
+    try { await navigator.clipboard.writeText(text); } catch {}
+    try {
+      // WhatsApp Android sering menolak gambar+teks sekaligus ("pesan kosong") → kirim gambar saja, teks ditempel sebagai keterangan
+      await navigator.share({ files: [WA_FILE] });
+      toast('Teks report sudah disalin — tempel sebagai keterangan bila perlu', 4500);
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      unduhDanBukaWA(WA_FILE, text);
+    }
+    return;
+  }
+  // langkah 1: buat gambar report
+  const label = btn.textContent; btn.disabled = true; btn.textContent = 'Membuat gambar report…';
   try {
     let fotos = FOTO_TERKIRIM?.id === r.id ? FOTO_TERKIRIM.data : null;
     if (!fotos && r.n_foto) fotos = await api('/api/laporan/foto?id=' + r.id);
-    const blob = await buatGambar(r, fotos);
-    const file = new File([blob], `Report_Tunjungan_${r.tanggal}_${r.shift_kode}.jpg`, { type: 'image/jpeg' });
-    // HP yang mendukung: bagikan gambar + teks langsung ke WhatsApp
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], text }); } catch (e) { if (e.name !== 'AbortError') throw e; }
+    let blob = await buatGambar(r, fotos);
+    if (!blob || blob.size < 2000) throw new Error('gambar gagal dibuat');
+    WA_FILE = new File([blob], `Report_Tunjungan_${r.tanggal}_${r.shift_kode}.jpg`, { type: 'image/jpeg' });
+    if (navigator.canShare && navigator.canShare({ files: [WA_FILE] })) {
+      btn.dataset.siap = r.id; btn.disabled = false; btn.textContent = '📤 Gambar siap — Bagikan ke WhatsApp';
       return;
     }
-    // fallback (mis. laptop): unduh gambar, lalu buka WA dengan teks
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
-    toast('Gambar report diunduh — lampirkan di WhatsApp', 4000);
-    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
-  } catch (e) { toast('Gagal membuat report: ' + e.message); }
-  finally { btn.disabled = false; btn.textContent = label; }
+    unduhDanBukaWA(WA_FILE, text);
+    btn.textContent = label;
+  } catch (e) { toast('Gagal membuat report: ' + e.message); btn.textContent = label; }
+  finally { btn.disabled = false; }
+}
+let WA_FILE = null;
+function unduhDanBukaWA(file, text) {
+  // fallback (laptop / HP tanpa share gambar): unduh gambar, lalu buka WA dengan teks
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+  toast('Gambar report diunduh — lampirkan di WhatsApp', 4500);
+  window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
 }
 
 $('#fKirim').onclick = async () => {
