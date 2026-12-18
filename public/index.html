@@ -6,6 +6,10 @@
 <meta name="theme-color" content="#8a1c1c">
 <title>Promotor · Stand Tunjungan</title>
 <link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Stand Tunjungan">
 <link rel="stylesheet" href="/app.css">
 <style>
 .item{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -52,6 +56,15 @@
 .intip summary{cursor:pointer;font-weight:600;color:var(--pri);font-size:14px;list-style:none}.intip summary::before{content:'▸ '}.intip[open] summary::before{content:'▾ '}
 .intip .jt{margin-top:8px}
 .jt td.me{color:var(--pri);font-weight:700}
+/* pop-up pasang aplikasi */
+.pasang{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:60;display:flex;align-items:flex-end;justify-content:center}
+.pasang .box{background:#fff;width:100%;max-width:480px;border-radius:18px 18px 0 0;padding:20px 18px 18px;animation:naik .3s ease-out}
+@keyframes naik{from{transform:translateY(100%)}}
+.pasang .top{display:flex;gap:14px;align-items:center;margin-bottom:12px}.pasang img{width:64px;height:64px;border-radius:14px}
+.pasang h3{margin:0;font-size:17px}.pasang ul{margin:6px 0 14px;padding-left:18px;font-size:14px;color:var(--mut)}
+.pasang .langkah{background:#f6f3ee;border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:12px}
+.pasang .nanti{background:none;border:0;color:var(--mut);width:100%;padding:12px;font-size:14px}
+#bPasang{background:#fff;color:var(--pri);font-weight:700}
 </style>
 </head>
 <body>
@@ -66,6 +79,7 @@
     <input id="lPin" type="password" inputmode="numeric" maxlength="8" placeholder="••••">
     <div class="err" id="lErr"></div>
     <button class="btn" id="lBtn">Masuk</button>
+    <button class="btn alt hide" id="lPasang" style="margin-top:10px">📲 Pasang aplikasi di HP</button>
     <p class="mut" style="text-align:center;margin-top:14px">SPV? <a href="/spv.html">Masuk dashboard</a></p>
   </div>
   <div class="card" style="max-width:520px;margin:0 auto 12px" id="jadwalLogin"></div>
@@ -75,6 +89,7 @@
 <section id="vApp" class="hide">
   <header>
     <h1>Stand Tunjungan<small id="hUser"></small></h1>
+    <button id="bPasang" class="hide">📲 Pasang</button>
     <button id="bOut">Keluar</button>
   </header>
   <main style="max-width:560px">
@@ -137,6 +152,14 @@
     </div>
   </main>
 </section>
+
+<div class="pasang hide" id="pasang"><div class="box">
+  <div class="top"><img src="/icon-192.png" alt=""><div><h3>Pasang Aplikasi Stand Tunjungan</h3><span class="mut">Gratis · ringan · langsung di layar utama HP</span></div></div>
+  <ul><li>Buka langsung dari ikon, tanpa ketik alamat web</li><li>Tampil penuh seperti aplikasi biasa</li><li>Laporan, jadwal jaga & kirim report WA lebih cepat</li></ul>
+  <div class="langkah hide" id="pasangManual"></div>
+  <button class="btn" id="pasangOk">📲 Pasang Sekarang</button>
+  <button class="nanti" id="pasangNanti">Nanti saja</button>
+</div></div>
 
 <footer>Develop Program By Nurman Catra</footer>
 
@@ -550,6 +573,37 @@ $('#pBtn').onclick = async () => {
   try { await api('/api/pin', { pin_lama: $('#pLama').value, pin_baru: $('#pBaru').value }); toast('PIN berhasil diganti'); $('#pLama').value = $('#pBaru').value = ''; }
   catch (e) { $('#pErr').textContent = e.message; }
 };
+
+// ---------- tawaran pasang aplikasi (PWA → di Android jadi aplikasi terpasang) ----------
+let PROMPT_PASANG = null;
+const sudahTerpasang = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); PROMPT_PASANG = e; tawarPasang(); });
+addEventListener('appinstalled', () => { $('#pasang').classList.add('hide'); localStorage.setItem('st_terpasang', 1); toast('Aplikasi terpasang ✓ — buka dari layar utama HP'); });
+function tawarPasang(paksa) {
+  if (sudahTerpasang()) return;
+  if (!paksa && Date.now() - (+localStorage.getItem('st_pasang_nanti') || 0) < 864e5) return; // "nanti" = tanya lagi besok
+  const man = $('#pasangManual');
+  if (PROMPT_PASANG) { man.classList.add('hide'); $('#pasangOk').textContent = '📲 Pasang Sekarang'; }
+  else {
+    man.classList.remove('hide');
+    man.innerHTML = isIOS ? 'Di Safari: tap tombol <b>Bagikan</b> (kotak dengan panah ↑) → pilih <b>Tambah ke Layar Utama</b> → <b>Tambah</b>.'
+      : 'Di Chrome: tap menu <b>⋮</b> (kanan atas) → pilih <b>Instal aplikasi</b> / <b>Tambahkan ke layar utama</b> → <b>Instal</b>.';
+    $('#pasangOk').textContent = 'Oke, mengerti';
+  }
+  $('#pasang').classList.remove('hide');
+}
+$('#pasangOk').onclick = async () => {
+  if (!PROMPT_PASANG) { $('#pasang').classList.add('hide'); return; }
+  PROMPT_PASANG.prompt(); const r = await PROMPT_PASANG.userChoice; PROMPT_PASANG = null;
+  $('#pasang').classList.add('hide'); if (r.outcome !== 'accepted') localStorage.setItem('st_pasang_nanti', Date.now());
+};
+$('#pasangNanti').onclick = () => { localStorage.setItem('st_pasang_nanti', Date.now()); $('#pasang').classList.add('hide'); };
+// HP yang tidak mengirim tawaran otomatis (iPhone, dll.) → tampilkan petunjuk manual
+if (!sudahTerpasang()) { $('#bPasang').classList.remove('hide'); $('#lPasang').classList.remove('hide'); }
+$('#bPasang').onclick = $('#lPasang').onclick = e => { e.preventDefault(); tawarPasang(true); };
+setTimeout(() => { if (!PROMPT_PASANG && /android|iphone|ipad|ipod/i.test(navigator.userAgent)) tawarPasang(); }, 2500);
 
 boot();
 </script>

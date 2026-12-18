@@ -1,1 +1,2 @@
-{"name":"Stand Tunjungan","short_name":"Stand Tunjungan","start_url":"/","display":"standalone","background_color":"#f4f1ec","theme_color":"#8a1c1c"}
+{"id":"/","name":"Stand Tunjungan","short_name":"Stand Tunjungan","description":"Laporan penjualan & jadwal jaga promotor Stand WKSK Jl. Tunjungan","start_url":"/","scope":"/","display":"standalone","orientation":"portrait","background_color":"#f4f1ec","theme_color":"#8a1c1c","lang":"id",
+"icons":[{"src":"/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},{"src":"/icon-maskable.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}
