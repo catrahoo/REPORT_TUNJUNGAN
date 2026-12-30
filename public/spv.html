@@ -75,7 +75,7 @@ h2.st{border-left:4px solid var(--pri2);padding-left:8px}
         <div class="card"><h2 class="st">3a. Share SKU (%)</h2><div class="chartbox"><canvas id="c3a"></canvas></div></div>
         <div class="card"><h2 class="st">3b. Selling per Hari</h2><div class="chartbox"><canvas id="c3b"></canvas></div></div>
       </div>
-      <div class="card"><h2 class="st">4. Penjualan per Promotor / Shift (komposisi SKU)</h2><p class="mut" style="margin:-4px 0 6px;font-size:12px">P = Pagi · S = Siang · M = Malam · arahkan kursor/tap batang untuk nama lengkap</p><div class="chartbox" style="height:300px"><canvas id="c4"></canvas></div>
+      <div class="card"><h2 class="st">4. Penjualan per Promotor (komposisi SKU)</h2><p class="mut" style="margin:-4px 0 6px;font-size:12px">Total semua shift pada periode terpilih · detail per shift ada di tab Laporan</p><div class="chartbox" style="height:300px"><canvas id="c4"></canvas></div>
         <h2 style="margin-top:16px">Rekap per Promotor</h2><div class="tw" id="dProm"></div></div>
     </div>
 
@@ -283,16 +283,26 @@ function renderDash() {
     data: { labels: H.map(h => H.length <= 7 ? hariOf(h.tanggal) : `${hariOf(h.tanggal).slice(0, 3)} ${+h.tanggal.slice(8)}`), datasets: [{ label: 'Pack', data: H.map(h => h.qty), backgroundColor: shades, borderRadius: 4 }] },
     options: { maintainAspectRatio: false, plugins: { ...noLegend, valueLabels: { on: H.length <= 31 }, tooltip: { callbacks: { title: i => tglID(H[i[0].dataIndex].tanggal), afterBody: i => rp(H[i[0].dataIndex].omzet) } } }, scales: { y: yPack } } });
 
-  // 4. Per promotor / shift, ditumpuk per SKU (urut tanggal lalu shift)
-  const L = [...DATA.laporan].reverse();
-  const shiftOrder = Object.fromEntries(S.map((s, i) => [s.nama, i]));
-  L.sort((a, b) => a.tanggal.localeCompare(b.tanggal) || (shiftOrder[a.shift] ?? 0) - (shiftOrder[b.shift] ?? 0));
-  mk('c4', { type: 'bar', plugins: [valueLabels],
-    data: { labels: L.map(l => [l.promotor.split(/\s+/)[0].toUpperCase().slice(0, 6), `${hariOf(l.tanggal).slice(0, 3)} ${l.shift.replace(/^shift\s*/i, '').charAt(0).toUpperCase()}`]),
-      datasets: P.map(x => ({ label: x.kode, data: L.map(l => (l.items.find(i => i.kode === x.kode) || {}).qty || 0), backgroundColor: skuColor(x.kode) })) },
-    options: { maintainAspectRatio: false, plugins: { valueLabels: { on: true, stackTotal: true }, legend: { position: 'bottom', labels: { boxWidth: 12 } },
-      tooltip: { callbacks: { title: i => { const l = L[i[0].dataIndex]; return `${l.promotor} · ${tglID(l.tanggal)} · ${l.shift}`; }, footer: i => { const l = L[i[0].dataIndex]; return `Total ${num(l.total_qty)} pack · ${rp(l.total_rp)}`; } } } },
-      scales: { x: { stacked: true, ticks: { autoSkip: false, maxRotation: 0, font: { size: 10 } } }, y: { ...yPack, stacked: true } } } });
+  // 4. Per promotor (dijumlah semua shift), batang mendatar ditumpuk per SKU — sederhana & mudah dibaca
+  const PR = {};
+  for (const l of DATA.laporan) {
+    const k = l.promotor.toUpperCase(), r = PR[k] || (PR[k] = { nama: k, shift: 0, qty: 0, rp: 0, sku: {} });
+    r.shift++; r.qty += l.total_qty; r.rp += +l.total_rp;
+    for (const i of l.items) r.sku[i.kode] = (r.sku[i.kode] || 0) + i.qty;
+  }
+  const R4 = Object.values(PR).sort((a, b) => b.qty - a.qty);
+  $('#c4').parentElement.style.height = Math.max(220, R4.length * 34 + 70) + 'px';
+  mk('c4', { type: 'bar',
+    data: { labels: R4.map(r => `${r.nama} (${r.shift} shift)`),
+      datasets: P.map(x => ({ label: x.kode, data: R4.map(r => r.sku[x.kode] || 0), backgroundColor: skuColor(x.kode), barThickness: 20 })) },
+    plugins: [{ id: 'totalKanan', afterDatasetsDraw(c) {
+      const ctx = c.ctx; ctx.save(); ctx.font = '700 12px system-ui'; ctx.fillStyle = '#1d1b18'; ctx.textBaseline = 'middle';
+      R4.forEach((r, i) => { const y = c.scales.y.getPixelForValue(i), x = c.scales.x.getPixelForValue(r.qty); ctx.fillText(num(r.qty) + ' pack', x + 6, y); });
+      ctx.restore(); } }],
+    options: { indexAxis: 'y', maintainAspectRatio: false, layout: { padding: { right: 60 } },
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } },
+        tooltip: { callbacks: { footer: i => { const r = R4[i[0].dataIndex]; return `Total ${num(r.qty)} pack · ${rp(r.rp)} · ${r.shift} shift`; } } } },
+      scales: { x: { stacked: true, beginAtZero: true, title: { display: true, text: 'Pack' } }, y: { stacked: true, ticks: { font: { size: 12, weight: 600 } } } } } });
 }
 
 function renderLap() {
