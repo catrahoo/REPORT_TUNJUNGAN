@@ -114,3 +114,7 @@ CREATE TABLE IF NOT EXISTS jadwal (
 -- v4: aturan jadwal per promotor (rotasi | tetap3 | malam | tidak); jadwal minggu depan dibuat otomatis & diacak
 ALTER TABLE pengguna ADD COLUMN IF NOT EXISTS jadwal_mode text NOT NULL DEFAULT 'rotasi'
   CHECK (jadwal_mode IN ('rotasi','tetap3','malam','tidak'));
+
+-- v5: mode utama_malam (diutamakan shift malam)
+ALTER TABLE pengguna DROP CONSTRAINT IF EXISTS pengguna_jadwal_mode_check;
+ALTER TABLE pengguna ADD CONSTRAINT pengguna_jadwal_mode_check CHECK (jadwal_mode IN ('rotasi','tetap3','malam','utama_malam','tidak'));

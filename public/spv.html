@@ -379,7 +379,7 @@ $('#bulkBtn').onclick = async () => {
 // ---------- promotor ----------
 async function muatPromotor() {
   const rows = await api('/api/admin/promotor');
-  const MODE = { rotasi: 'Rotasi (dibagi rata)', tetap3: '3 shift tetap', malam: 'Hanya malam', tidak: 'Tidak dijadwalkan' };
+  const MODE = { rotasi: 'Rotasi (dibagi rata)', tetap3: '3 shift tetap', malam: 'Hanya malam', utama_malam: 'Utamakan malam', tidak: 'Tidak dijadwalkan' };
   $('#promTbl').innerHTML = tbl([['Nama'], ['No HP'], ['Jadwal'], ['Reset PIN'], ['Aktif'], ['']],
     rows.map(p => `<tr class="edit" data-id="${p.id}"><td><input name="nama" value="${esc(p.nama)}"></td><td><input name="hp" value="${esc(p.hp || '')}"></td>
       <td><select name="jadwal_mode">${Object.entries(MODE).map(([k, t]) => `<option value="${k}" ${p.jadwal_mode === k ? 'selected' : ''}>${t}</option>`).join('')}</select></td>

@@ -38,12 +38,12 @@ const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
 const todayWIB = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 
 // ---------- jadwal jaga otomatis (acak tiap minggu, Senin–Sabtu) ----------
-// jadwal_mode promotor: tetap3 = selalu 3 shift/minggu · malam = hanya shift malam · rotasi = dibagi rata · tidak = tidak dijadwalkan
+// jadwal_mode promotor: tetap3 = selalu 3 shift/minggu · malam = hanya shift malam · utama_malam = diutamakan malam · rotasi = dibagi rata · tidak = tidak dijadwalkan
 const senin = (tgl, plusMinggu = 0) => { const d = new Date(tgl + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7) + 7 * plusMinggu); return d.toISOString().slice(0, 10); };
 const acak = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 function susunJadwal(orang, shifts, hari = [1, 2, 3, 4, 5, 6]) {
   const K = shifts.map(s => s.kode), MALAM = K[K.length - 1], PAGI = K[0];
-  const tetap = orang.filter(o => o.jadwal_mode === 'tetap3'), lain = orang.filter(o => ['rotasi', 'malam'].includes(o.jadwal_mode));
+  const tetap = orang.filter(o => o.jadwal_mode === 'tetap3'), lain = orang.filter(o => ['rotasi', 'malam', 'utama_malam'].includes(o.jadwal_mode));
   const total = hari.length * K.length, sisa = total - 3 * tetap.length;
   if (sisa < 0 || (sisa > 0 && !lain.length)) return null;
   const semua = [...tetap, ...lain];
@@ -64,7 +64,7 @@ function susunJadwal(orang, shifts, hari = [1, 2, 3, 4, 5, 6]) {
           && !punya[o.id].some(x => x.h === h || (x.k === MALAM && k === PAGI && x.h === h - 1)));
         if (!ok.length) { gagal = true; break; }
         // prioritas: malam-only di slot malam, lalu sisa target terbanyak, hindari hari kemarin & shift yang sama
-        const skor = o => (o.jadwal_mode === 'malam' && k === MALAM ? 100 : 0) + sisaT[o.id] * 10
+        const skor = o => (o.jadwal_mode === 'malam' && k === MALAM ? 100 : 0) + (o.jadwal_mode === 'utama_malam' ? (k === MALAM ? 60 : -40) : 0) + sisaT[o.id] * 10
           - (punya[o.id].some(x => x.h === h - 1) ? 6 : 0) - (o.jadwal_mode !== 'malam' && punya[o.id].some(x => x.k === k) ? 4 : 0) + Math.random() * 5;
         const o = ok.sort((a, b) => skor(b) - skor(a))[0];
         punya[o.id].push({ h, k }); sisaT[o.id]--;
@@ -77,7 +77,8 @@ function susunJadwal(orang, shifts, hari = [1, 2, 3, 4, 5, 6]) {
       const m = punya[o.id].sort((a, b) => a.h - b.h);
       for (let j = 1; j < m.length; j++) if (m[j].h - m[j - 1].h === 1) pen += 2;
       if (o.jadwal_mode !== 'malam') pen += m.length - new Set(m.map(x => x.k)).size;
-      if (o.jadwal_mode === 'tetap3' && new Set(m.map(x => x.k)).size < 3) pen += 3;
+      if (o.jadwal_mode === 'tetap3' && new Set(m.map(x => x.k)).size < 2) pen += 3;
+      if (o.jadwal_mode === 'utama_malam') pen += 5 * m.filter(x => x.k !== MALAM).length; // rumah jauh (Sidoarjo) → utamakan malam
     }
     if (!terbaik || pen < terbaik.pen) terbaik = { pen, punya };
   }
@@ -287,7 +288,7 @@ export default {
         if (pin && !/^\d{4,8}$/.test(pin)) return err('PIN harus 4–8 angka');
         if (b.id) {
           await sql`UPDATE pengguna SET nama=${nama}, hp=${str(b.hp, 20) || null}, aktif=${b.aktif !== false} WHERE id=${int(b.id)} AND role='promotor'`;
-          if (['rotasi', 'tetap3', 'malam', 'tidak'].includes(b.jadwal_mode)) await sql`UPDATE pengguna SET jadwal_mode=${b.jadwal_mode} WHERE id=${int(b.id)} AND role='promotor'`;
+          if (['rotasi', 'tetap3', 'malam', 'utama_malam', 'tidak'].includes(b.jadwal_mode)) await sql`UPDATE pengguna SET jadwal_mode=${b.jadwal_mode} WHERE id=${int(b.id)} AND role='promotor'`;
           if (pin) await sql`UPDATE pengguna SET pin_hash=${await hashPin(pin)} WHERE id=${int(b.id)} AND role='promotor'`;
         } else {
           if (!pin) return err('PIN wajib untuk promotor baru');
